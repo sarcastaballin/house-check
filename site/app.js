@@ -176,6 +176,7 @@ async function nowFor(h) {
 function floodLine() {                              // one line under the flood map about this house
   const p = $('#floodline'), on = view === 'draft' || view === 'now', r = on && current && current.flood && current.flood[view];
   p.className = ''; p.textContent = '';
+  if (view === 'lots' && current && current.lots) { p.className = current.lots.warn ? 'warn' : ''; p.textContent = current.lots.text; return; }
   if (!r) return;
   if (r === 'fail') { p.textContent = 'Couldn\'t check this house against the map. Press Check to try again.'; return; }
   const zone = n => Z[n].t.toLowerCase();             // short on purpose: the map shows the rest
@@ -375,7 +376,7 @@ $('#addplace').onsubmit = async e => {
 };
 
 // ---------- map
-let map, houseLayer, siteLayer, overlay, view = 'draft';
+let map, houseLayer, siteLayer, overlay, view = 'draft', zoomed = false;
 const DraftLayer = L.GridLayer.extend({
   createTile(co, done) {
     const c = document.createElement('canvas'), s = this.getTileSize(); c.width = c.height = 256;
@@ -435,6 +436,71 @@ function crimeLayer(d, kind) {                      // each square shaded by the
   g.on('add', () => { paint(); map.on('moveend', paint); }); g.on('remove', () => map.off('moveend', paint));
   return g;
 }
+// ---------- what's next door, from the city's copy of the appraisal records
+const NEW_FROM = new Date().getFullYear() - 4, NEAR = 402;   // metres, a quarter mile
+const LOT = {vacant: ['Vacant lot', '#ffb300'], fresh: ['New house, ' + NEW_FROM + ' or later', '#1e6fd9'], business: ['Business, school or church', '#d3321d'], apartments: ['Apartments', '#7b3fb5']};
+const USE = [[/bar\/lounge/i, 'Bar'], [/night club/i, 'Nightclub'], [/ice house/i, 'Ice house'], [/service station|gas pump/i, 'Gas station'], [/restaurant/i, 'Restaurant'], [/fast food/i, 'Fast food'], [/food stand/i, 'Food stand'],
+  [/retail single|discount dep|power center/i, 'Store'], [/retail multi|downtown row|mixed retail|strip shop|shopping|retail condo/i, 'Shopping center or row of shops'], [/office - ware/i, 'Office and warehouse'], [/medical office/i, 'Medical office'], [/office/i, 'Office building'],
+  [/mini-ware/i, 'Self storage'], [/boat & rv/i, 'Boat and RV storage'], [/warehouse|cold storage/i, 'Warehouse'], [/industrial|metal fab|kindred|lumber/i, 'Industrial'], [/auto dealer|used car/i, 'Car lot'], [/auto/i, 'Car repair or service'], [/car wash/i, 'Car wash'],
+  [/hotel/i, 'Hotel or motel'], [/res\. struct/i, 'House used as a business'], [/conv|convenience/i, 'Convenience store'], [/drugstore/i, 'Pharmacy'], [/religious|church/i, 'Church or place of worship'], [/recreational|health spa/i, 'Gym or recreation'], [/parking/i, 'Parking'],
+  [/auxiliary|misc.* aux|nominal|nv land/i, 'Business land or parking'], [/mixed res/i, 'Shops with housing'], [/social|club house/i, 'Hall or clubhouse'], [/miscellaneous gov/i, 'Government building'], [/utility district/i, 'Water utility'], [/mobile home/i, 'Mobile home park']];
+const tidy = t => { const u = USE.find(x => x[0].test(t)); if (u) return u[1]; t = t.replace(/\(.*?\)/g, '').split(',')[0].trim(); return t.charAt(0).toUpperCase() + t.slice(1).toLowerCase(); };
+function lotKind(a, thin) {                         // null means an ordinary house, or nothing worth showing
+  const c = a.STATECLASS || '', u = a.LANDUSE_DS || '', style = (a.BLDG_STYDS || '').split(',')[0], size = a.TOT_LANDAR || 0;
+  const built = Math.max(0, ...(a.YEAR_BUILT || '').split(',').map(Number).filter(y => y > 1700));
+  const line = /^electric/i.test(u) ? (/substation/i.test(u) ? 'Electric substation' : 'Power company land') : /railroad/i.test(u) ? 'Railroad land' : /pipeline/i.test(u) ? 'Pipeline land' : null;
+  if (line) return {line};
+  if (/private street|open space|retention|condo land|nominal value vacant|vacant exempt/i.test(u) || /^Z/.test(c)) return null;
+  if (/vacant/i.test(u)) {
+    if (/^A/.test(c) || size < 1400 || thin || (/^X/.test(c) && size < 3000) || /\b(ROW|R\/W|ESMT|EASEMENT|DETENTION|DRAINAGE|LANDSCAPE|PRIVATE)\b|STREET WIDENING/i.test((a.LEGALDSCR1 || '') + ' ' + (a.LEGALDSCR2 || ''))) return null;
+    return {k: 'vacant', t: /^O/.test(c) ? 'Builder\'s empty lot' : /^X/.test(c) ? 'Empty, public or tax-exempt land' : /commercial|industrial/i.test(u) ? 'Empty commercial lot' : 'Vacant lot'};
+  }
+  if (/^(B1)/.test(c) || /^(apartment|subsidized)/i.test(u) || (/imps only/i.test(u) && /^apartment/i.test(style))) return {k: 'apartments', t: 'Apartments' + (/new constr/i.test(u) ? ', new construction' : ''), built, name: a.PROP_NAME};
+  if (/^(A|B[2-4]|O)/.test(c)) return built >= NEW_FROM ? {k: 'fresh', t: 'New house', built} : null;
+  if (/^(F|X|C2)/.test(c) && !/^res (imp|vac)/i.test(u)) {
+    const raw = !u || /imps only|new construction|improved land/i.test(u) ? style : u;
+    return {k: 'business', t: (raw ? tidy(raw) : 'Business') + (/new construction/i.test(u) ? ', new construction' : ''), built, name: a.PROP_NAME};
+  }
+  return null;
+}
+const shape = r => {                                // area against perimeter: a circle is 1, a long strip is near 0
+  const kx = R * rad * Math.cos(r[0][0][1] * rad), ky = R * rad; let p = 0;
+  for (const q of r) for (let i = 1; i < q.length; i++) p += Math.hypot((q[i][0] - q[i - 1][0]) * kx, (q[i][1] - q[i - 1][1]) * ky);
+  return 4 * Math.PI * area(r) / 10.7639 / (p * p || 1);
+};
+const gap = (a, b) => Math.min(...a.flat().map(p => metresTo(p[1], p[0], b)), ...b.flat().map(p => metresTo(p[1], p[0], a)));
+async function loadLots(h) {
+  await h.ready;
+  const j = await retry(() => getJson(BUILDING + '?' + enc({where: "STATECLASS <> 'A1' OR STATECLASS IS NULL" + [0, 1, 2, 3, 4].map(i => " OR YEAR_BUILT LIKE '%" + (NEW_FROM + i) + "%'").join(''), geometry: h.lon + ',' + h.lat, geometryType: 'esriGeometryPoint', inSR: 4326, distance: NEAR, units: 'esriSRUnit_Meter', spatialRel: 'esriSpatialRelIntersects',
+    outFields: 'PARCEL_ID,PROP_NAME,ADDRESS,STATECLASS,LANDUSE_DS,BLDG_STYDS,YEAR_BUILT,TOT_LANDAR,LEGALDSCR1,LEGALDSCR2,TAX_YEAR', returnGeometry: true, outSR: 4326, geometryPrecision: 6, f: 'json'}), 25000));
+  if (!j.features) throw new Error('no answer');
+  const out = [], seen = new Set(), home = h.lot, id = h.facts && h.facts.HCAD_NUM;
+  for (const f of j.features) {
+    const g = f.geometry && f.geometry.rings; if (!g || !g[0] || f.attributes.PARCEL_ID === id) continue;
+    const at = g[0][0].join() + g[0].length, k = lotKind(f.attributes, shape(g) < .15);
+    if (!k || seen.has(at + k.k)) continue; seen.add(at + k.k);
+    const m = home ? gap(g, home) : metresTo(h.lat, h.lon, g);
+    out.push({...k, m, rings: g, addr: (f.attributes.ADDRESS || '').trim()});
+  }
+  // the sentence under the map
+  const beside = home ? [...new Set(out.filter(l => l.t && l.m < 2).map(l => l.t.charAt(0).toLowerCase() + l.t.slice(1)))] : [], fresh = out.filter(l => l.k === 'fresh' && l.m <= 152.4).length, parts = [];
+  if (home) parts.push(beside.length ? 'Next to this lot: ' + beside.join(', ') + '.' : 'No vacant lots, new houses, businesses or apartments next to this lot.');
+  if (fresh) parts.push(fresh + ' new ' + (fresh === 1 ? 'house' : 'houses') + ' within 500 ft.');
+  const near = {}; for (const l of out) if (l.line && l.m <= 152.4 && !(near[l.line] <= l.m)) near[l.line] = l.m;
+  for (const [t, m] of Object.entries(near)) parts.push(t + (m < 2 && home ? ' next to this lot.' : ' about ' + Math.max(10, Math.round(m * 3.281 / 10) * 10) + ' ft away.'));
+  return {lots: out.filter(l => l.k), text: parts.join(' '), warn: beside.some(t => t !== 'new house') || Object.values(near).some(m => m < 31), year: (j.features[0] || {attributes: {}}).attributes.TAX_YEAR};
+}
+function lotsLayer(d) {
+  const g = L.layerGroup(), draw = L.canvas({padding: .3});
+  for (const l of [...d.lots].sort((a, b) => area(b.rings) - area(a.rings))) {
+    const box = el('div', 'lot'), num = /^[1-9]\d* /.test(l.addr), street = l.addr.replace(/( (?:ST|DR|LN|RD|AVE|BLVD|CT|PL|WAY|PKWY|FWY|TRL|CIR|SQ|TER)) \S+$/i, '$1').toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase());
+    box.append(el('b', '', l.name || l.t)); if (l.name) box.append(el('div', '', l.t)); if (num) box.append(el('div', '', street)); if (l.built) box.append(el('div', '', 'Built ' + l.built));
+    const p = L.polygon(l.rings.map(flip), {renderer: draw, color: '#222', weight: 1, fillColor: LOT[l.k][1], fillOpacity: .72}), c = p.getBounds().getCenter(), a = el('a', '', 'Open in Maps');
+    a.href = 'https://www.google.com/maps/search/?' + enc({api: 1, query: num ? street + ', Houston, TX' : c.lat.toFixed(6) + ',' + c.lng.toFixed(6)}); a.target = '_blank'; a.rel = 'noopener'; box.append(a);
+    p.bindPopup(box, {maxWidth: 240}).addTo(g);
+  }
+  return g;
+}
 let nowDay;
 function nowDate() {                                // when the county last changed its copy
   nowDay = nowDay || getJson(COUNTY.replace('/query', '?f=json')).then(j => new Date(j.editingInfo.dataLastEditDate).toLocaleDateString('en-US', {month: 'long', year: 'numeric', timeZone: 'UTC'}));
@@ -445,11 +511,21 @@ async function showLayer(v) {
   view = v; $('#note').textContent = ''; $('#kindbox').hidden = v !== 'crime';
   document.querySelectorAll('#layers button').forEach(b => b.setAttribute('aria-pressed', b.dataset.l === v));
   if (overlay) { overlay.remove(); overlay = null; }
+  if (current && (v === 'lots') !== zoomed) { zoomed = v === 'lots'; map.setView([current.lat, current.lon], zoomed ? 17 : 15, {animate: false}); }
   const leg = [], key = (c, t) => { const s = el('span'), i = el('i'); i.style.background = c; s.append(i, t); leg.push(s); };
   if (v === 'draft' || v === 'now') {
     overlay = v === 'draft' ? new DraftLayer({minZoom: 11, maxZoom: 19}) : nowLayer();
     (v === 'draft' ? [4, 3, 2, 1] : [4, 3, 2]).forEach(r => key('rgba(' + Z[r].rgb + ',.75)', Z[r].t));
     if (v === 'now') { const e = el('span', '', 'FEMA\'s current map.'); leg.push(e); nowDate().then(t => { e.textContent = 'FEMA\'s current map, last updated by the county ' + t + '.'; }).catch(() => {}); }
+  } else if (v === 'lots') {
+    const h = current;
+    if (!/Harris/.test(h.county)) $('#note').textContent = 'Only Harris County is covered.';
+    else try {
+      if (!h.lots) { $('#note').textContent = 'Loading nearby lots…'; $('#legend').replaceChildren(); floodLine(); }
+      h.lots = h.lots || await loadLots(h); if (view !== v || current !== h) return;
+      $('#note').textContent = ''; overlay = lotsLayer(h.lots); Object.values(LOT).forEach(([t, c]) => key(c, t));
+      leg.push(el('span', '', 'Tap a lot for details. Covers a quarter mile' + (h.lots.year ? ', from ' + h.lots.year + ' records' : '') + '.'));
+    } catch { if (view === v && current === h) $('#note').textContent = 'The lot records didn\'t load. Tap Next door to try again.'; return; }
   } else {
     const kind = $('#kind').value;
     try {
@@ -467,7 +543,7 @@ function drawMap(h) {
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, className: 'base', attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Esri · HCFCD · FEMA · EPA · HPD'}).addTo(map);
     houseLayer = L.layerGroup().addTo(map); siteLayer = L.layerGroup().addTo(map);
   }
-  map.setView([h.lat, h.lon], 15); houseLayer.clearLayers(); siteLayer.clearLayers();
+  zoomed = false; map.setView([h.lat, h.lon], 15); houseLayer.clearLayers(); siteLayer.clearLayers();
   L.circle([h.lat, h.lon], {radius: 804.67, color: '#000', weight: 2, dashArray: '6 6', fill: false, interactive: false}).addTo(houseLayer);
   L.circleMarker([h.lat, h.lon], {radius: 8, color: '#fff', weight: 3, fillColor: '#111', fillOpacity: 1}).bindTooltip(h.addr).addTo(houseLayer);
   showLayer(view);
@@ -507,6 +583,7 @@ async function check(raw) {
   let h; try { h = await geocode(text); } catch { if (me === turn) say('The address lookup didn\'t answer. Try again in a minute.', true); return; }
   if (me !== turn) return;
   if (!h || h.state !== 'Texas') return say('Couldn\'t find that address in Texas. Check the street number and ZIP.', true);
+  let done; h.ready = new Promise(ok => { done = ok; });
   current = h; $('#addr').textContent = h.addr; document.title = h.addr.split(',')[0] + ' · House Check';
   $('#place').textContent = h.exact ? '' : 'Location estimated from the street, not the exact building. Check the dot on the map.';
   for (const id of ['crime', 'sink', 'super', 'facts']) card(id, small('Checking…'));
@@ -516,6 +593,7 @@ async function check(raw) {
     retry(() => getJson(PLACE + '?' + enc({geometry: h.lon + ',' + h.lat, geometryType: 'esriGeometryPoint', inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: 'BASENAME', returnGeometry: false, f: 'json'})))]);
   if (me !== turn) return;
   h.lot = lot.value ? lot.value.rings : null; h.facts = lot.value ? lot.value.facts : null;
+  done();
   h.cityKnown = place.status === 'fulfilled'; h.city = h.cityKnown && place.value.features.length ? place.value.features[0].attributes.BASENAME : '';
   if (h.lot) L.polygon(h.lot.map(flip), {color: '#000', weight: 3, fill: false, interactive: false}).addTo(houseLayer);
   h.flood = {}; const sum = {}, fail = id => () => { if (me === turn) card(id, big('No answer'), el('p', '', 'The source didn\'t respond, so this is unknown, not clear. Press Check to retry.')); };
