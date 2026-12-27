@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <title>House Check</title>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=19">
+<link rel="stylesheet" href="style.css?v=20">
 </head>
 <body>
 <header>
@@ -46,7 +46,7 @@
           <button type="button" data-l="crime" aria-pressed="false">Crime</button>
           <button type="button" data-l="lots" aria-pressed="false">Next door</button>
         </div>
-        <div id="kindbox" hidden><label for="kind">Show on map</label><select id="kind"><option value="violent">All violent crime</option><option value="property">All property crime</option><option value="assault">Serious assault</option><option value="robbery">Robbery</option><option value="burglary">Burglary</option><option value="breakin">Car break-ins</option><option value="cartheft">Stolen cars</option></select></div>
+        <div id="kindbox" hidden><label for="kind">Show on map</label><select id="kind"><option value="all">All crime</option><option value="violent">All violent crime</option><option value="property">All property crime</option><option value="4">Car break-ins</option><option value="5">Stolen cars</option><option value="6">Burglary</option><option value="8">Car parts stolen</option><option value="7">Shoplifting</option><option value="9">Other theft</option><option value="10">Arson</option><option value="0">Serious assault</option><option value="1">Robbery</option><option value="3">Sexual assault</option><option value="2">Murder</option></select></div>
         <div id="map"></div>
         <p id="note" role="status"></p>
         <div id="legend"></div>
@@ -62,6 +62,6 @@
 </main>
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/LercDecode.js"></script>
-<script src="app.js?v=19"></script>
+<script src="app.js?v=20"></script>
 </body>
 </html>

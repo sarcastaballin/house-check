@@ -4,7 +4,7 @@ One page that checks a Houston-area address for flood zone (today's map and the
 new draft), reported crime and Superfund sites. Works on a phone or a laptop.
 
 - `site/` is the page. It runs entirely in the browser and has no keys or logins.
-- `scripts/build_crime.py` turns Houston police files into counts per map square.
+- `scripts/build_crime.py` turns Houston police files into counts per map square and per address.
 - `.github/workflows/site.yml` rebuilds the crime counts and publishes the page
   on every change and twice a month.
 
@@ -38,6 +38,8 @@ javascript:void(window.open('https://sarcastaballin.github.io/house-check/#q='+e
 - Draft flood zones: Harris County Flood Control District, MAAPnext. Not final.
 - Current flood zones: FEMA, from the county's copy, which is dated on the page. Outside Harris
   County the zone is looked up from FEMA directly and not drawn.
+- Crime map: one circle per address as Houston police publish it, for the same 12 months.
+  About 2% of reports have no map point. Hours can be the earliest possible time.
 - Crime: Houston Police Department public files, latest 12 complete months, counted
   in squares about 100 m wide. Often months behind. A count is not a risk.
   Violent means murder, sexual assault, robbery and serious assault.

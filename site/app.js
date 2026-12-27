@@ -404,25 +404,42 @@ function nowLayer() {                               // today's map, drawn from t
   g.on('add', () => { paint(); map.on('moveend', paint); }); g.on('remove', () => { nowTurn++; map.off('moveend', paint); });
   return g;
 }
-const RAMP = ['#4fb286', '#cfe58a', '#f79a2e', '#d3321d', '#5c0011'];
-function crimeLayer(d, kind) {                      // each square shaded by the half mile around it
-  const g = L.layerGroup(), draw = L.canvas({padding: .1}), S = 2, seen = new Map(), covered = new Set();
-  for (const k of d.at.keys()) { const x = Math.floor(Math.floor(k / 10000) / S), y = Math.floor(k % 10000 / S); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) covered.add((x + i) * 10000 + y + j); }
-  const paint = () => {
-    g.clearLayers();
-    if (map.getZoom() < 13) { $('#note').textContent = 'Zoom in to see crime.'; return; }
-    $('#note').textContent = '';
-    const b = map.getBounds(), w = d.cell * S, ix = v => Math.floor((v - d.lon0) / w), iy = v => Math.floor((v - d.lat0) / w);
-    for (let x = ix(b.getWest()); x <= ix(b.getEast()); x++) for (let y = iy(b.getSouth()); y <= iy(b.getNorth()); y++) {
-      const k = x * 10000 + y; if (!covered.has(k)) continue;
-      const lon = d.lon0 + x * w, lat = d.lat0 + y * w;
-      if (!seen.has(k)) seen.set(k, add(crimeNear(d, lat + w / 2, lon + w / 2), kind));
-      const n = seen.get(k), l = level(below(d.q[kind], n));
-      L.rectangle([[lat, lon], [lat + w, lon + w]], {renderer: draw, stroke: false, fillColor: RAMP[l], fillOpacity: .62}).bindTooltip(fmt(n) + ' within half a mile in 12 months. ' + LEVEL[l][1] + '.').addTo(g);
+let spotData;
+function loadSpots() {
+  spotData = spotData || getJson('data/spots.json', 45000).then(d => { if (d.v !== 1) throw new Error('old data'); return d; });
+  spotData.catch(() => { spotData = null; });
+  return spotData;
+}
+const KIND = ['Serious assault', 'Robbery', 'Murder', 'Sexual assault', 'Car break-in', 'Stolen car', 'Burglary', 'Shoplifting', 'Car parts stolen', 'Other theft', 'Arson'];
+const PICKED = {all: () => true, violent: k => k < 4, property: k => k > 3};
+const PLACE_NAME = [[/^residence/i, 'Home or apartment'], [/^parking/i, 'Parking lot or garage'], [/^highway/i, 'Street or road'], [/^department/i, 'Department or discount store'], [/^special/i, 'Specialty store'], [/^commercial/i, 'Office building'], [/^service/i, 'Gas station'],
+  [/^drug/i, 'Drug store, doctor or hospital'], [/^rental/i, 'Storage facility'], [/^hotel/i, 'Hotel or motel'], [/^grocery/i, 'Grocery store'], [/^bar/i, 'Bar or nightclub'], [/^airplane/i, 'Bus, train or air terminal'], [/^other/i, 'Other or unknown'], [/^auto/i, 'Car dealership'], [/^bank/i, 'Bank'], [/^church/i, 'Place of worship']];
+const placeName = t => (PLACE_NAME.find(x => x[0].test(t)) || [0, t.replace(/\/(?=\S)/g, ' or ')])[1] || 'Unknown';
+const PART = ['Mostly overnight, 10 PM to 6 AM', 'Mostly daytime, 6 AM to 6 PM', 'Mostly evening, 6 to 10 PM'];
+const street = t => t.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()).replace(/(\d)(St|Nd|Rd|Th)\b/g, (m, n, e) => n + e.toLowerCase());
+function crimeLayer(d, pick, h) {                   // one bubble per address, inside the circle
+  const g = L.layerGroup(), want = PICKED[pick] || (k => k === +pick); let count = 0;
+  for (const s of d.spots) {
+    const lat = d.lat0 + s[2] / 1e5, lon = d.lon0 + s[3] / 1e5;
+    if (Math.abs(lat - h.lat) > .0075 || Math.abs(lon - h.lon) > .0086 || apart(h.lat, h.lon, lat, lon) > 804.67) continue;
+    const kinds = {}, places = {}, parts = [0, 0, 0, 0]; let n = 0;
+    for (let i = 4; i < s.length; i += 2) {
+      const k = (s[i] >> 2) % 11; if (!want(k)) continue;
+      const p = placeName(d.places[Math.floor(s[i] / 44)]), m = s[i + 1];
+      kinds[k] = (kinds[k] || 0) + m; places[p] = (places[p] || 0) + m; parts[s[i] & 3] += m; n += m;
     }
-  };
-  g.on('add', () => { paint(); map.on('moveend', paint); }); g.on('remove', () => map.off('moveend', paint));
-  return g;
+    if (!n) continue; count++;
+    const top = o => Object.entries(o).sort((a, b) => b[1] - a[1]), size = Math.min(56, Math.round(9 + 7 * Math.sqrt(n))), name = (s[0] ? s[0] + ' ' : '') + street(d.streets[s[1]]), box = el('div', 'lot');
+    box.append(el('b', '', name), el('div', '', n + (n === 1 ? ' crime' : ' crimes') + ' in 12 months'));
+    const list = el('ul'); for (const [k, m] of top(kinds)) list.append(el('li', '', KIND[k] + ': ' + m)); box.append(list);
+    box.append(el('div', '', top(places).map(([p, m]) => p + ' (' + m + ')').join(', ')));
+    const most = parts.indexOf(Math.max(...parts)); if (n >= 5 && most < 3 && parts[most] >= .6 * n) box.append(el('div', '', PART[most]));
+    const a = el('a', '', 'Open in Maps'); a.target = '_blank'; a.rel = 'noopener';
+    a.href = 'https://www.google.com/maps/search/?' + enc({api: 1, query: /^[1-9]\d*$/.test(s[0]) ? name + ', Houston, TX' : lat.toFixed(6) + ',' + lon.toFixed(6)}); box.append(a);
+    const hit = Math.max(size, 24), dot = el('span', '', size >= 22 ? String(n) : ''); dot.style.width = dot.style.height = size + 'px';
+    L.marker([lat, lon], {icon: L.divIcon({className: 'crimedot', html: dot, iconSize: [hit, hit]}), zIndexOffset: -n * 20, title: name + ', ' + n, alt: name + ', ' + n + (n === 1 ? ' crime' : ' crimes')}).bindPopup(box, {maxWidth: 250}).addTo(g);
+  }
+  return {g, count};
 }
 // ---------- what's next door, from the city's copy of the appraisal records
 const NEW_FROM = new Date().getFullYear() - 4, NEAR = 402;   // metres, a quarter mile
@@ -505,12 +522,14 @@ async function showLayer(v) {
       leg.push(el('span', '', 'Tap for details.'));
     } catch { if (view === v && current === h) $('#note').textContent = 'The lot records didn\'t load. Tap Next door to try again.'; return; }
   } else {
-    const kind = $('#kind').value;
+    const pick = $('#kind').value, h = current;
     try {
-      const d = await loadCrime(); if (view !== v || $('#kind').value !== kind) return;
-      overlay = crimeLayer(d, kind); ['Low', 'Below typical', 'Above typical', 'High', 'Very high'].forEach((t, i) => key(RAMP[i], t));
-      leg.push(el('span', '', span(d)));
-    } catch { $('#note').textContent = 'Crime data isn\'t available right now.'; }
+      $('#note').textContent = 'Loading crimes…'; $('#legend').replaceChildren();
+      const d = await loadSpots(); await h.ready; if (view !== v || $('#kind').value !== pick || current !== h) return;
+      const c = crimeLayer(d, pick, h); overlay = c.g;
+      $('#note').textContent = c.count ? '' : h.cityKnown && h.city !== 'Houston' ? 'Only Houston police reports are mapped, and this house is outside the city.' : 'None reported within half a mile.';
+      leg.push(el('span', '', 'Bigger circle means more crime. Tap for details.'), el('span', '', span(d)));
+    } catch { if (view === v && current === h) $('#note').textContent = 'Crime data isn\'t available right now.'; return; }
   }
   $('#legend').replaceChildren(...leg);
   if (overlay) overlay.addTo(map);
@@ -571,8 +590,8 @@ async function check(raw) {
     retry(() => getJson(PLACE + '?' + enc({geometry: h.lon + ',' + h.lat, geometryType: 'esriGeometryPoint', inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: 'BASENAME', returnGeometry: false, f: 'json'})))]);
   if (me !== turn) return;
   h.lot = lot.value ? lot.value.rings : null; h.facts = lot.value ? lot.value.facts : null;
-  done();
   h.cityKnown = place.status === 'fulfilled'; h.city = h.cityKnown && place.value.features.length ? place.value.features[0].attributes.BASENAME : '';
+  done();
   if (h.lot) L.polygon(h.lot.map(flip), {color: '#000', weight: 3, fill: false, interactive: false}).addTo(houseLayer);
   const sum = {}, fail = id => () => { if (me === turn) card(id, big('No answer'), el('p', '', 'The source didn\'t respond, so this is unknown, not clear. Press Check to retry.')); };
   factsFor(h);
