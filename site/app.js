@@ -184,12 +184,10 @@ function floodLine() {                              // one line under the flood 
   p.className = ''; p.textContent = '';
   if (!r) return;
   if (r === 'fail') { p.textContent = 'Couldn\'t check this house against the map. Press Check to try again.'; return; }
-  const ft = m => fmt(Math.max(10, Math.round(m * 3.281 / 10) * 10)) + ' ft', zone = n => Z[n].t.toLowerCase();
-  let t = r.house ? 'This house is in the ' + zone(r.house) + '.' : 'This house is outside the mapped zones.';
-  if (r.lot > r.house) t += ' Part of the lot is in the ' + zone(r.lot) + '.';
-  if (r.near != null && r.lot < 3) t += ' The 100-year floodplain is about ' + ft(r.near) + ' away.';
-  else if (r.street != null && !r.lot) t += ' A street flooding area is about ' + ft(r.street) + ' away.';
-  p.className = r.lot >= 3 ? 'bad' : r.lot || r.near != null || r.street != null ? 'warn' : ''; p.textContent = t;
+  const zone = n => Z[n].t.toLowerCase();             // short on purpose: the map shows the rest
+  p.className = r.lot >= 3 ? 'bad' : r.lot ? 'warn' : '';
+  p.textContent = r.house ? 'House: ' + zone(r.house) + (r.lot > r.house ? '. Part of lot: ' + zone(r.lot) : '')
+    : r.lot ? 'Part of lot: ' + zone(r.lot) : 'Not in a flood zone on this map';
 }
 
 // ---------- crime
@@ -456,7 +454,6 @@ async function showLayer(v) {
       leg.push(el('span', '', NAME[kind] + ' within half a mile of each square, compared with the rest of Houston. ' + span(d) + '.'));
     } catch { $('#note').textContent = 'Crime data isn\'t available right now.'; }
   }
-  if (v === 'draft') leg.push(el('span', '', 'Draft, not final.'));
   $('#legend').replaceChildren(...leg); floodLine();
   if (overlay) overlay.addTo(map);
 }
