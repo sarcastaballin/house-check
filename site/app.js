@@ -174,28 +174,28 @@ async function nowFor(h) {
   return r;
 }
 // ---------- crime
-const TYPES = ['assault', 'robbery', 'murder_sexual', 'breakin', 'cartheft', 'burglary', 'othertheft'], W = 11;
+const TYPES = ['assault', 'robbery', 'murder_sexual', 'breakin', 'cartheft', 'burglary', 'othertheft'];
 const PICK = {violent: [0, 1, 2], property: [3, 4, 5, 6]}; TYPES.forEach((t, i) => { PICK[t] = [i]; });
 const NAME = {violent: 'Violent crime', assault: 'Serious assault', robbery: 'Robbery', murder_sexual: 'Murder or sexual assault',
   property: 'Property crime', breakin: 'Car break-ins', cartheft: 'Stolen cars', burglary: 'Burglary', othertheft: 'Other theft and arson'};
 let crimeData;
 function loadCrime() {
-  crimeData = crimeData || getJson('data/crime.json?v=3', 30000).then(d => {
-    if (d.v !== 3) throw new Error('old data');
-    d.at = new Map();
-    for (let i = 0; i < d.cells.length; i += W) d.at.set(d.cells[i] * 10000 + d.cells[i + 1], d.cells.slice(i + 2, i + W));
-    return d;
-  });
+  crimeData = crimeData || getJson('data/spots.json?v=2', 45000).then(d => { if (d.v !== 2) throw new Error('old data'); return d; });
   crimeData.catch(() => { crimeData = null; });
   return crimeData;
 }
-const DISC = [];                                    // squares within half a mile
-for (let i = -9; i <= 9; i++) for (let j = -9; j <= 9; j++) if ((i * 96.5) ** 2 + (j * 110.85) ** 2 <= 804.67 ** 2) DISC.push(i * 10000 + j);
-const square = (d, lat, lon) => Math.floor((lon - d.lon0) / d.cell) * 10000 + Math.floor((lat - d.lat0) / d.cell);
-function crimeNear(d, lat, lon) {
-  const out = Array(9).fill(0), at = square(d, lat, lon);
-  for (const o of DISC) { const c = d.at.get(at + o); if (c) for (let k = 0; k < 9; k++) out[k] += c[k]; }
-  return out;
+const AS_TYPE = [0, 1, 2, 2, 3, 4, 5, 6, 6, 6, 6];  // offense as published -> row in the card
+function crimeNear(d, h) {                          // everything inside the circle: the card and the map both use this
+  if (h.crime) return h.crime;
+  const inCircle = (lat, lon) => Math.abs(lat - h.lat) < .0075 && Math.abs(lon - h.lon) < .0086 && apart(h.lat, h.lon, lat, lon) <= 804.67;
+  const out = {spots: [], c: Array(9).fill(0)};
+  for (const s of d.spots) {
+    const lat = d.lat0 + s[2] / 1e5, lon = d.lon0 + s[3] / 1e5; if (!inCircle(lat, lon)) continue;
+    const rows = []; for (let i = 4; i < s.length; i += 2) { const k = (s[i] >> 2) % 11; rows.push({k, place: Math.floor(s[i] / 44), part: s[i] & 3, n: s[i + 1]}); out.c[AS_TYPE[k]] += s[i + 1]; }
+    out.spots.push({lat, lon, num: s[0], st: s[1], rows});
+  }
+  for (let i = 0; i < d.before.length; i += 4) if (inCircle(d.lat0 + d.before[i] / 1e4, d.lon0 + d.before[i + 1] / 1e4)) { out.c[7] += d.before[i + 2]; out.c[8] += d.before[i + 3]; }
+  return h.crime = out;
 }
 const add = (c, kind) => PICK[kind].reduce((n, k) => n + c[k], 0);
 const below = (q, n) => Math.min(99, q.filter(v => v < n).length);
@@ -204,25 +204,16 @@ const level = pc => LEVEL.findIndex(l => pc < l[0]);
 const date = (s, o) => new Date(s + 'T12:00:00Z').toLocaleDateString('en-US', {...o, timeZone: 'UTC'});
 const span = d => date(d.start, {month: 'short', day: 'numeric', year: 'numeric'}) + ' to ' + date(d.end, {month: 'short', day: 'numeric', year: 'numeric'});
 
-let whereData;
-function loadWhere() {
-  whereData = whereData || getJson('data/where.json?v=1', 30000).then(d => {
-    d.at = new Map(); d.on = new Map();
-    for (let i = 0; i < d.cells.length; i += 13) d.at.set(d.cells[i] * 10000 + d.cells[i + 1], d.cells.slice(i + 2, i + 13));
-    for (let i = 0; i < d.roads.length; i += 4) { const k = d.roads[i] * 10000 + d.roads[i + 1]; if (!d.on.has(k)) d.on.set(k, []); d.on.get(k).push([d.roads[i + 2], d.roads[i + 3]]); }
-    return d;
-  });
-  whereData.catch(() => { whereData = null; });
-  return whereData;
-}
 const roadName = ([n, t]) => (n + ' ' + t).trim().toLowerCase().replace(/(^|[\s-])[a-z]/g, c => c.toUpperCase());
-function whereBox(d, w, h, c) {                     // property crime by type of place and by street
-  const sum = Array(11).fill(0), road = new Map(), at = square(d, h.lat, h.lon), total = add(c, 'property');
-  for (const o of DISC) {
-    (w.at.get(at + o) || []).forEach((n, k) => { sum[k] += n; });
-    for (const [s, n] of w.on.get(at + o) || []) road.set(s, (road.get(s) || 0) + n);
+function whereBox(d, h, near) {                     // property crime by type of place and by street
+  const c = near.c, sum = Array(11).fill(0), road = new Map(), total = add(c, 'property');
+  for (const s of near.spots) for (const r of s.rows) {
+    if (r.k < 4) continue;
+    const g = d.groups[r.place], st = d.streets[s.st], name = st[1];
+    sum[g] += r.n; if (r.k === 4) sum[5 + g] += r.n; if (r.k === 6 && g === 0) sum[10] += r.n;
+    if (name) { const at = road.get(name) || {n: 0, t: st[2]}; at.n += r.n; at.t = at.t || st[2]; road.set(name, at); }
   }
-  if (!total || w.end !== d.end) return null;
+  if (!total) return null;
   const pct = (n, of) => Math.round(n / of * 100) + '%', box = el('div', 'crime');
   box.append(el('h4', '', 'Where property crime happens'));
   const names = ['Homes and apartments', 'Parking lots and garages', 'Streets', 'Shops and other businesses', 'Other or unknown'];
@@ -231,11 +222,11 @@ function whereBox(d, w, h, c) {                     // property crime by type of
     const top = el('div', 'barlabel'); top.append(el('span', '', t), el('span', '', fmt(n) + ' (' + pct(n, total) + ')')); r.append(top, track); box.append(r);
   });
   const list = el('ul'), li = t => list.append(el('li', '', t));
-  const top = [...road].sort((a, b) => b[1] - a[1]).slice(0, 3);
-  if (top.length) li('Busiest streets: ' + top.map(([s, n]) => roadName(w.streets[s]) + ' (' + fmt(n) + ')').join(', ') + '. Together, ' + pct(top.reduce((n, r) => n + r[1], 0), total) + ' of the total.');
+  const top = [...road].sort((a, b) => b[1].n - a[1].n).slice(0, 3);
+  if (top.length) li('Busiest streets: ' + top.map(([s, o]) => roadName([s, o.t]) + ' (' + fmt(o.n) + ')').join(', ') + '. Together, ' + pct(top.reduce((n, r) => n + r[1].n, 0), total) + ' of the total.');
   if (h.street) {
-    const i = w.streets.findIndex(s => s[0] === h.street), n = road.get(i) || 0;
-    li('On ' + (i < 0 ? roadName([h.street, '']) : roadName(w.streets[i])) + ', this house\'s street: ' + fmt(n) + '.');
+    const st = d.streets.find(s => s[1] === h.street), n = (road.get(h.street) || {n: 0}).n;
+    li('On ' + roadName([h.street, st ? st[2] : '']) + ', this house\'s street: ' + fmt(n) + '.');
   }
   if (c[3]) li('Car break-ins: ' + pct(sum[6], c[3]) + ' in parking lots or garages, ' + pct(sum[5], c[3]) + ' at homes.');
   if (c[5]) li('Burglaries: ' + fmt(sum[10]) + ' of ' + fmt(c[5]) + ' at homes.');
@@ -253,7 +244,7 @@ async function crimeFor(h) {
     card('crime', big('Not covered by Houston police'), el('p', '', 'No figures here for ' + where + '. Use the CommunityCrimeMap link below.'));
     return {v: 'No data', p: 'No data'};
   }
-  const d = await loadCrime(), c = crimeNear(d, h.lat, h.lon), kids = [small('12 months: ' + span(d) + ', the newest full year Houston police have posted.')], out = {};
+  const d = await loadCrime(), near = crimeNear(d, h), c = near.c, kids = [small('12 months: ' + span(d) + ', the newest full year Houston police have posted.')], out = {};
   for (const kind of ['violent', 'property']) {
     const n = add(c, kind), last = c[kind === 'violent' ? 7 : 8], pc = below(d.q[kind], n), l = LEVEL[level(pc)], box = el('div', 'crime');
     const top = el('div', 'crimetop'); top.append(el('h4', '', NAME[kind]), el('span', 'tag ' + l[2], l[1])); box.append(top);
@@ -264,8 +255,7 @@ async function crimeFor(h) {
     const tot = el('tr', 'tot'); tot.append(el('td', '', 'Total'), el('td', '', fmt(n)), el('td', '', fmt(d.q[kind][50]))); t.append(tot);
     box.append(t); kids.push(box); out[kind[0]] = fmt(n) + ', ' + l[1].replace(' for Houston', '').toLowerCase();
   }
-  const w = await loadWhere().catch(() => null), box = w && whereBox(d, w, h, c);
-  kids.push(box || small('The breakdown by place and street isn\'t available right now.'));
+  const box = whereBox(d, h, near); if (box) kids.push(box);
   if (!h.cityKnown) kids.push(small('Couldn\'t confirm the city limits. Outside Houston these counts are too low.'));
   card('crime', ...kids);
   return out;
@@ -404,12 +394,6 @@ function nowLayer() {                               // today's map, drawn from t
   g.on('add', () => { paint(); map.on('moveend', paint); }); g.on('remove', () => { nowTurn++; map.off('moveend', paint); });
   return g;
 }
-let spotData;
-function loadSpots() {
-  spotData = spotData || getJson('data/spots.json', 45000).then(d => { if (d.v !== 1) throw new Error('old data'); return d; });
-  spotData.catch(() => { spotData = null; });
-  return spotData;
-}
 const KIND = ['Serious assault', 'Robbery', 'Murder', 'Sexual assault', 'Car break-in', 'Stolen car', 'Burglary', 'Shoplifting', 'Car parts stolen', 'Other theft', 'Arson'];
 const PICKED = {all: () => true, violent: k => k < 4, property: k => k > 3};
 const PLACE_NAME = [[/^residence/i, 'Home or apartment'], [/^parking/i, 'Parking lot or garage'], [/^highway/i, 'Street or road'], [/^department/i, 'Department or discount store'], [/^special/i, 'Specialty store'], [/^commercial/i, 'Office building'], [/^service/i, 'Gas station'],
@@ -419,23 +403,21 @@ const PART = ['Mostly overnight, 10 PM to 6 AM', 'Mostly daytime, 6 AM to 6 PM',
 const street = t => t.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()).replace(/(\d)(St|Nd|Rd|Th)\b/g, (m, n, e) => n + e.toLowerCase());
 function crimeLayer(d, pick, h) {                   // one bubble per address, inside the circle
   const g = L.layerGroup(), want = PICKED[pick] || (k => k === +pick); let count = 0;
-  for (const s of d.spots) {
-    const lat = d.lat0 + s[2] / 1e5, lon = d.lon0 + s[3] / 1e5;
-    if (Math.abs(lat - h.lat) > .0075 || Math.abs(lon - h.lon) > .0086 || apart(h.lat, h.lon, lat, lon) > 804.67) continue;
-    const kinds = {}, places = {}, parts = [0, 0, 0, 0]; let n = 0;
-    for (let i = 4; i < s.length; i += 2) {
-      const k = (s[i] >> 2) % 11; if (!want(k)) continue;
-      const p = placeName(d.places[Math.floor(s[i] / 44)]), m = s[i + 1];
-      kinds[k] = (kinds[k] || 0) + m; places[p] = (places[p] || 0) + m; parts[s[i] & 3] += m; n += m;
+  for (const s of crimeNear(d, h).spots) {
+    const {lat, lon} = s, kinds = {}, places = {}, parts = [0, 0, 0, 0]; let n = 0;
+    for (const r of s.rows) {
+      if (!want(r.k)) continue;
+      const p = placeName(d.places[r.place]);
+      kinds[r.k] = (kinds[r.k] || 0) + r.n; places[p] = (places[p] || 0) + r.n; parts[r.part] += r.n; n += r.n;
     }
     if (!n) continue; count++;
-    const top = o => Object.entries(o).sort((a, b) => b[1] - a[1]), size = Math.min(56, Math.round(9 + 7 * Math.sqrt(n))), name = (s[0] ? s[0] + ' ' : '') + street(d.streets[s[1]]), box = el('div', 'lot');
+    const top = o => Object.entries(o).sort((a, b) => b[1] - a[1]), size = Math.min(56, Math.round(9 + 7 * Math.sqrt(n))), name = (s.num ? s.num + ' ' : '') + street(d.streets[s.st].filter(Boolean).join(' ')), box = el('div', 'lot');
     box.append(el('b', '', name), el('div', '', n + (n === 1 ? ' crime' : ' crimes') + ' in 12 months'));
     const list = el('ul'); for (const [k, m] of top(kinds)) list.append(el('li', '', KIND[k] + ': ' + m)); box.append(list);
     box.append(el('div', '', top(places).map(([p, m]) => p + ' (' + m + ')').join(', ')));
     const most = parts.indexOf(Math.max(...parts)); if (n >= 5 && most < 3 && parts[most] >= .6 * n) box.append(el('div', '', PART[most]));
     const a = el('a', '', 'Open in Maps'); a.target = '_blank'; a.rel = 'noopener';
-    a.href = 'https://www.google.com/maps/search/?' + enc({api: 1, query: /^[1-9]\d*$/.test(s[0]) ? name + ', Houston, TX' : lat.toFixed(6) + ',' + lon.toFixed(6)}); box.append(a);
+    a.href = 'https://www.google.com/maps/search/?' + enc({api: 1, query: /^[1-9]\d*$/.test(s.num) ? name + ', Houston, TX' : lat.toFixed(6) + ',' + lon.toFixed(6)}); box.append(a);
     const hit = Math.max(size, 24), dot = el('span'); dot.style.width = dot.style.height = size + 'px';
     L.marker([lat, lon], {icon: L.divIcon({className: 'crimedot', html: dot, iconSize: [hit, hit]}), zIndexOffset: -n * 20, title: name + ', ' + n, alt: name + ', ' + n + (n === 1 ? ' crime' : ' crimes')}).bindPopup(box, {maxWidth: 250}).addTo(g);
     if (size >= 22) L.marker([lat, lon], {icon: L.divIcon({className: 'crimenum', html: el('span', '', String(n)), iconSize: [size, size]}), interactive: false, keyboard: false, zIndexOffset: 9000}).addTo(g);
@@ -527,7 +509,7 @@ async function showLayer(v) {
     const pick = $('#kind').value, h = current;
     try {
       $('#note').textContent = 'Loading crimes…'; $('#legend').replaceChildren();
-      const d = await loadSpots(); await h.ready; if (view !== v || $('#kind').value !== pick || current !== h) return;
+      const d = await loadCrime(); await h.ready; if (view !== v || $('#kind').value !== pick || current !== h) return;
       const c = crimeLayer(d, pick, h); overlay = c.g;
       $('#note').textContent = c.count ? '' : h.cityKnown && h.city !== 'Houston' ? 'Only Houston police reports are mapped, and this house is outside the city.' : 'None reported within half a mile.';
       leg.push(el('span', '', 'Bigger circle means more crime. Tap for details.'), el('span', '', span(d)));

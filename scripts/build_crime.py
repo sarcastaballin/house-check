@@ -1,9 +1,9 @@
-"""Turn HPD's public offense files into three small files for the page.
+"""Turn HPD's public offense files into one file for the page.
 
-crime.json: counts per ~100 m map square for the latest 12 complete months, plus
-violent and property totals for the year before. where.json: type of place and
-street for property crime. spots.json: counts per address by offense, type of
-place and part of the day, as HPD publishes them. No incident numbers or dates.
+spots.json holds counts per address for the latest 12 complete months by offense,
+type of place and part of the day, as HPD publishes them; violent and property
+totals per ~10 m point for the year before; and how a half mile around each part
+of the city compares ("q", in percentiles). No incident numbers or dates.
 """
 import csv, datetime as dt, io, json, re, statistics, sys, urllib.request
 from collections import Counter, defaultdict
@@ -155,32 +155,6 @@ def build(data):
             "total": total, "placed": placed, "q": q, "cells": flat}
 
 
-def where(data, start, end):
-    """Property crime only: type of place and street name, per map square."""
-    cells, roads, kinds = defaultdict(lambda: [0] * 11), Counter(), defaultdict(Counter)
-    for d, k, n, x, y, premise, street, stype, *_ in data:
-        g = group(k)
-        if not start <= d <= end or g is None or g < VIOLENT_N or x is None:
-            continue
-        if not (LON0 < x < LON1 and LAT0 < y < LAT1):
-            continue
-        at, p = (int((x - LON0) / CELL), int((y - LAT0) / CELL)), place(premise)
-        cells[at][p] += n
-        if g == 3:
-            cells[at][5 + p] += n
-        if g == 5 and p == 0:
-            cells[at][10] += n
-        if street:
-            roads[(*at, street)] += n
-            kinds[street][stype] += n
-    names = sorted(kinds)
-    index = {s: i for i, s in enumerate(names)}
-    return {"start": start.isoformat(), "end": end.isoformat(), "places": PLACES,
-            "streets": [[s, kinds[s].most_common(1)[0][0]] for s in names],
-            "cells": [z for (i, j), c in sorted(cells.items()) for z in (i, j, *c)],
-            "roads": [z for (i, j, s), n in sorted(roads.items()) for z in (i, j, index[s], n)]}
-
-
 KINDS = ["assault", "robbery", "murder", "sexual", "breakin", "cartheft", "burglary", "shoplifting", "parts", "othertheft", "arson"]
 KIND = {"13A": 0, "120": 1, "09A": 2, "11A": 3, "11B": 3, "11C": 3, "23F": 4, "240": 5, "220": 6, "23C": 7, "23G": 8, "200": 10}
 
@@ -193,14 +167,17 @@ def part_of_day(hour):
     return 0 if h >= 22 or h < 6 else 1 if h < 18 else 2        # overnight, daytime, evening
 
 
-def spots(data, start, end):
+def spots(data, start, end, q):
     """One entry per address: number, street, lat, lon, then code and count pairs."""
     at, places, streets = {}, {}, {}
+    year_before, before = dt.date(start.year - 1, start.month, 1), defaultdict(lambda: [0, 0])
     for d, k, n, x, y, premise, street, stype, num, side, hour in data:
-        if not start <= d <= end or group(k) is None or x is None or not (LON0 < x < LON1 and LAT0 < y < LAT1):
+        if not year_before <= d <= end or group(k) is None or x is None or not (LON0 < x < LON1 and LAT0 < y < LAT1):
             continue
-        name = " ".join(filter(None, (side, street, stype)))
-        key = (num.lstrip("0"), streets.setdefault(name, len(streets)), round(x, 3), round(y, 3))
+        if d < start:
+            before[round((y - LAT0) * 1e4), round((x - LON0) * 1e4)][group(k) >= VIOLENT_N] += n
+            continue
+        key = (num.lstrip("0"), streets.setdefault((side, street, stype), len(streets)), round(x, 3), round(y, 3))
         spot = at.setdefault(key, ([], Counter()))
         spot[0].append((x, y))
         spot[1][(places.setdefault(premise.strip(), len(places)) * 44 + KIND.get(k, 9) * 4 + part_of_day(hour))] += n
@@ -209,8 +186,9 @@ def spots(data, start, end):
         x, y = (statistics.median(v) for v in zip(*pts))
         flat.append([num, st, round((y - LAT0) * 1e5), round((x - LON0) * 1e5), *(z for pair in sorted(c.items()) for z in pair)])
     flat.sort(key=lambda s: (s[3], s[2]))
-    return {"v": 1, "start": start.isoformat(), "end": end.isoformat(), "lat0": LAT0, "lon0": LON0, "kinds": KINDS,
-            "places": list(places), "streets": list(streets), "spots": flat}
+    return {"v": 2, "start": start.isoformat(), "end": end.isoformat(), "lat0": LAT0, "lon0": LON0, "kinds": KINDS,
+            "places": list(places), "groups": [place(p) for p in places], "streets": list(streets), "q": q, "spots": flat,
+            "before": [z for at, c in sorted(before.items()) for z in (*at, *c)]}
 
 
 def main(out):
@@ -229,13 +207,10 @@ def main(out):
     if not data:
         raise SystemExit("No HPD files could be downloaded")
     result = build(data)
-    extra = where(data, dt.date.fromisoformat(result["start"]), dt.date.fromisoformat(result["end"]))
-    pins = spots(data, dt.date.fromisoformat(result["start"]), dt.date.fromisoformat(result["end"]))
-    print(len(pins["spots"]), "addresses,", sum(sum(s[5::2]) for s in pins["spots"]), "offenses")
-    for path, item in ((out, result), (out.replace("crime.json", "where.json"), extra), (out.replace("crime.json", "spots.json"), pins)):
-        with open(path, "w") as f:
-            json.dump(item, f, separators=(",", ":"))
-    print(len(extra["streets"]), "streets,", sum(extra["roads"][3::4]), "property offenses with a street")
+    pins = spots(data, dt.date.fromisoformat(result["start"]), dt.date.fromisoformat(result["end"]), result["q"])
+    with open(out, "w") as f:
+        json.dump(pins, f, separators=(",", ":"))
+    print(len(pins["spots"]), "addresses,", sum(sum(s[5::2]) for s in pins["spots"]), "offenses, year before", sum(pins["before"][2::4]) + sum(pins["before"][3::4]))
     print({k: result[k] for k in ("start", "end", "total", "placed")}, len(result["cells"]) // 11, "squares")
 
 

@@ -22,11 +22,11 @@ jobs:
       - name: Build crime data from HPD's files
         id: crime
         continue-on-error: true
-        run: mkdir -p site/data && python3 scripts/build_crime.py site/data/crime.json
+        run: mkdir -p site/data && python3 scripts/build_crime.py site/data/spots.json
       - name: Keep the previous crime data if HPD's site failed
         if: steps.crime.outcome == 'failure'
         run: |
-          for f in crime where spots; do
+          for f in spots; do
             curl -fsS -o site/data/$f.json "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/$f.json" || rm -f site/data/$f.json
           done
           echo "::warning::Crime data was not refreshed"
