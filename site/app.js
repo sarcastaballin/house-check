@@ -173,19 +173,21 @@ async function nowFor(h) {
     const house = Math.max(...a.features.map(f => rank(f.attributes)));
     return {house, lot: b ? Math.max(house, ...b.features.map(f => rank(f.attributes))) : house, zone: a.features[0].attributes.FLD_ZONE};
   };
-  try { const r = await run(FEMA + '/28/query', 'FLD_ZONE,ZONE_SUBTY,SFHA_TF', femaRank, 9000); if (r) return {...r, src: 'FEMA'}; } catch { /* use the county copy */ }
-  const r = await retry(() => run(COUNTY, 'FloodPlainType', countyRank, 15000));
+  const r = await retry(() => /Harris/.test(h.county) ? run(COUNTY, 'FloodPlainType', countyRank, 15000) : run(FEMA + '/28/query', 'FLD_ZONE,ZONE_SUBTY,SFHA_TF', femaRank, 12000));   // the map draws the same county data
   if (!r) throw new Error('outside the mapped area');
-  return {...r, src: 'county'};
+  return r;
 }
-function showFlood(id, r, foot) {
-  const w = Z[r.house], kids = [big(w.t, 'tag ' + w.c), el('p', '', w.d)];
-  if (r.lot > r.house) kids.push(el('p', Z[r.lot].c, 'Part of the lot is in the ' + Z[r.lot].t.toLowerCase() + (r.share ? ' (about ' + Math.max(1, Math.round(r.share * 100)) + '% of it).' : '.')));
-  const ft = m => fmt(Math.max(10, Math.round(m * 3.281 / 10) * 10)) + ' ft';
-  if (r.near != null) kids.push(el('p', 'warn', 'The draft 100-year floodplain comes within about ' + ft(r.near) + ' of the house. Check whether nearby streets flood.'));
-  else if (r.street != null && r.lot === 0) kids.push(el('p', 'warn', 'Street flooding area about ' + ft(r.street) + ' away. The house may stay dry while the street fills in heavy rain.'));
-  if (foot) kids.push(small(foot));
-  card(id, ...kids);
+function floodLine() {                              // one line under the flood map about this house
+  const p = $('#floodline'), on = view === 'draft' || view === 'now', r = on && current && current.flood && current.flood[view];
+  p.className = ''; p.textContent = '';
+  if (!r) return;
+  if (r === 'fail') { p.textContent = 'Couldn\'t check this house against the map. Press Check to try again.'; return; }
+  const ft = m => fmt(Math.max(10, Math.round(m * 3.281 / 10) * 10)) + ' ft', zone = n => Z[n].t.toLowerCase();
+  let t = r.house ? 'This house is in the ' + zone(r.house) + '.' : 'This house is outside the mapped zones.';
+  if (r.lot > r.house) t += ' Part of the lot is in the ' + zone(r.lot) + '.';
+  if (r.near != null && r.lot < 3) t += ' The 100-year floodplain is about ' + ft(r.near) + ' away.';
+  else if (r.street != null && !r.lot) t += ' A street flooding area is about ' + ft(r.street) + ' away.';
+  p.className = r.lot >= 3 ? 'bad' : r.lot || r.near != null || r.street != null ? 'warn' : ''; p.textContent = t;
 }
 
 // ---------- crime
@@ -309,24 +311,6 @@ async function superFor(h) {
   return mi(n.m);
 }
 
-// ---------- Harvey (FEMA's modeled damage list from 1 Sep 2017)
-const HARVEY = {1: ['Affected', 'warn'], 2: ['Minor damage', 'warn'], 3: ['Major damage', 'bad'], 4: ['Destroyed', 'bad']};
-let harveyIndex;
-async function harveyFor(h) {
-  if (!/Harris/.test(h.county)) return card('harvey', big('Not covered'), el('p', '', 'This list only covers Harris County.'));
-  harveyIndex = harveyIndex || getJson('harvey/index.json').then(a => new Set(a)); harveyIndex.catch(() => { harveyIndex = null; });
-  const have = await harveyIndex, D = .0016, want = new Set();
-  for (const a of [h.lat - D, h.lat + D]) for (const b of [h.lon - D, h.lon + D]) want.add(Math.floor(a * 20) + '_' + Math.floor(b * 20));
-  const rows = (await Promise.all([...want].filter(k => have.has(k)).map(k => getJson('harvey/' + k + '.json')))).flat();
-  const mine = h.facts && rows.find(r => r[0] === h.facts.HCAD_NUM), near = rows.filter(r => r !== mine && apart(h.lat, h.lon, r[3], r[4]) <= 152.4).length;
-  const kids = [];
-  if (mine) kids.push(big('Estimated: ' + HARVEY[mine[1]][0].toLowerCase(), 'tag ' + HARVEY[mine[1]][1]), el('p', '', mine[2] >= .1 ? 'About ' + mine[2] + ' ft of water in the building.' : 'Little or no water inside the building.'));
-  else kids.push(big(h.facts ? 'House not on the damage list' : 'Couldn\'t match this lot', 'tag plain'));
-  kids.push(el('p', near ? 'warn' : '', near ? fmt(near) + (near === 1 ? ' other property' : ' other properties') + ' within 500 ft ' + (near === 1 ? 'is' : 'are') + ' on FEMA\'s damage estimate.' : 'No other properties within 500 ft are on FEMA\'s damage estimate.'));
-  kids.push(small('An early computer estimate from September 2017, not an inspection. It misses many homes that flooded, so ask the seller: Texas\'s disclosure form asks about past flood claims.'));
-  card('harvey', ...kids);
-}
-
 // ---------- ground sinking
 const SINK = 'https://services8.arcgis.com/7yRcAUzp7kyx5Z0i/arcgis/rest/services/AGOL_SubsRate21_25_view/FeatureServer/0/query';
 async function sinkFor(h) {
@@ -423,7 +407,7 @@ function nowLayer() {                               // today's map, drawn from t
       for (const f of j.features.sort((x, y) => countyRank(x.attributes) - countyRank(y.attributes))) if (f.geometry && f.geometry.rings)
         L.polygon(f.geometry.rings.map(flip), {renderer: draw, stroke: false, fillColor: 'rgb(' + Z[countyRank(f.attributes)].rgb + ')', fillOpacity: .59, interactive: false}).addTo(g);
       $('#note').textContent = j.features.length ? (j.exceededTransferLimit ? 'Zoom in to see every zone here.' : '') : 'No mapped flood zones in this view, or outside Harris County.';
-    } catch { if (me === nowTurn && view === 'now') $('#note').textContent = 'Today\'s flood map didn\'t load. Move the map to try again, or use the result on the flood card.'; }
+    } catch { if (me === nowTurn && view === 'now') $('#note').textContent = 'Today\'s flood map didn\'t load. Move the map to try again.'; }
   };
   g.on('add', () => { paint(); map.on('moveend', paint); }); g.on('remove', () => { nowTurn++; map.off('moveend', paint); });
   return g;
@@ -456,7 +440,7 @@ async function showLayer(v) {
   if (v === 'draft' || v === 'now') {
     overlay = v === 'draft' ? new DraftLayer({minZoom: 11, maxZoom: 19}) : nowLayer();
     (v === 'draft' ? [4, 3, 2, 1] : [4, 3, 2]).forEach(r => key('rgba(' + Z[r].rgb + ',.75)', Z[r].t));
-    if (v === 'now') leg.push(el('span', '', 'From the county\'s February 2026 copy of FEMA\'s map.'));
+    if (v === 'now') leg.push(el('span', '', 'FEMA\'s current map, as of February 2026.'));
   } else {
     const kind = $('#kind').value;
     try {
@@ -465,13 +449,14 @@ async function showLayer(v) {
       leg.push(el('span', '', NAME[kind] + ' within half a mile of each square, compared with the rest of Houston. ' + span(d) + '.'));
     } catch { $('#note').textContent = 'Crime data isn\'t available right now.'; }
   }
-  $('#legend').replaceChildren(...leg);
+  if (v === 'draft') leg.push(el('span', '', 'Draft, not final.'));
+  $('#legend').replaceChildren(...leg); floodLine();
   if (overlay) overlay.addTo(map);
 }
 function drawMap(h) {
   if (!map) {
     map = L.map('map', {scrollWheelZoom: false});
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, className: 'base', attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · HCFCD · FEMA · EPA · HPD'}).addTo(map);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, className: 'base', attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Esri · HCFCD · FEMA · EPA · HPD'}).addTo(map);
     houseLayer = L.layerGroup().addTo(map); siteLayer = L.layerGroup().addTo(map);
   }
   map.setView([h.lat, h.lon], 15); houseLayer.clearLayers(); siteLayer.clearLayers();
@@ -514,7 +499,7 @@ async function check(raw) {
   if (!h || h.state !== 'Texas') return say('Couldn\'t find that address in Texas. Check the street number and ZIP.', true);
   current = h; $('#addr').textContent = h.addr; document.title = h.addr.split(',')[0] + ' · House Check';
   $('#place').textContent = h.exact ? '' : 'Location estimated from the street, not the exact building. Check the dot on the map.';
-  for (const id of ['draft', 'now', 'harvey', 'crime', 'sink', 'super', 'facts']) card(id, small('Checking…'));
+  for (const id of ['crime', 'sink', 'super', 'facts']) card(id, small('Checking…'));
   $('#report').hidden = false; say(''); syncSave(); drawMap(h); driveFor(h);
 
   const [lot, place] = await Promise.allSettled([/Harris/.test(h.county) ? getLot(h) : null,
@@ -523,14 +508,14 @@ async function check(raw) {
   h.lot = lot.value ? lot.value.rings : null; h.facts = lot.value ? lot.value.facts : null;
   h.cityKnown = place.status === 'fulfilled'; h.city = h.cityKnown && place.value.features.length ? place.value.features[0].attributes.BASENAME : '';
   if (h.lot) L.polygon(h.lot.map(flip), {color: '#000', weight: 3, fill: false, interactive: false}).addTo(houseLayer);
-  const sum = {}, fail = id => () => { if (me === turn) card(id, big('No answer'), el('p', '', 'The source didn\'t respond, so this is unknown, not clear. Press Check to retry.')); };
+  h.flood = {}; const sum = {}, fail = id => () => { if (me === turn) card(id, big('No answer'), el('p', '', 'The source didn\'t respond, so this is unknown, not clear. Press Check to retry.')); };
   factsFor(h);
-  harveyFor(h).catch(fail('harvey')); sinkFor(h).catch(fail('sink'));
+  sinkFor(h).catch(fail('sink'));
   const live = f => r => { if (me === turn) f(r); };
   await Promise.all([
-    /Harris/.test(h.county) ? draftFor(h).then(live(r => { sum.draft = Z[r.lot].t; showFlood('draft', r, 'Draft, not final. Could change before FEMA adopts it.'); })).catch(fail('draft'))
-      : (sum.draft = 'Harris only', card('draft', big('Not covered'), el('p', '', 'The new draft maps only cover Harris County.'))),
-    nowFor(h).then(live(r => { sum.now = Z[r.lot].t; showFlood('now', r, r.src === 'FEMA' ? (r.zone ? 'FEMA zone ' + r.zone + '. ' : '') + 'Sets flood insurance rules today.' : 'FEMA didn\'t answer. From the county\'s February 2026 copy of its map.'); })).catch(fail('now')),
+    /Harris/.test(h.county) ? draftFor(h).then(live(r => { sum.draft = Z[r.lot].t; h.flood.draft = r; floodLine(); })).catch(live(() => { h.flood.draft = 'fail'; floodLine(); }))
+      : (sum.draft = 'Harris only'),
+    nowFor(h).then(live(r => { sum.now = Z[r.lot].t; h.flood.now = r; floodLine(); })).catch(live(() => { h.flood.now = 'fail'; floodLine(); })),
     crimeFor(h).then(live(r => { sum.v = r.v; sum.p = r.p; })).catch(live(() => card('crime', big('No answer'), el('p', '', 'Crime data isn\'t available right now. Use the CommunityCrimeMap link below.')))),
     superFor(h).then(live(r => { sum.sf = r; for (const f of h.sites) if (f.geometry && f.geometry.rings) L.polygon(f.geometry.rings.map(flip), {color: '#7a3b00', weight: 2, fillOpacity: .25}).bindTooltip('Superfund: ' + f.attributes.SITE_NAME).addTo(siteLayer); })).catch(fail('super'))
   ]);

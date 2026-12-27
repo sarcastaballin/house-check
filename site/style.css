@@ -50,3 +50,4 @@ code{word-break:break-all;border:1px solid var(--line);border-radius:5px;padding
 button.link{border:0;padding:0;min-height:32px;background:none;color:var(--acc);text-decoration:underline;font-weight:400;font-size:16px}
 #addbox{margin-top:12px;padding-top:8px}#addplace input{width:100%;margin-bottom:10px}#pmsg{margin:8px 0 0}#pmsg:empty{display:none}
 @media (max-width:899px){.mapwrap{order:-1}#map{height:320px}}
+#floodline{margin:10px 0 0;font-weight:600}#floodline:empty{display:none}
