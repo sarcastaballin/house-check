@@ -296,7 +296,7 @@ function nowLayer() {                               // today's map, drawn from t
   g.on('add', () => { paint(); map.on('moveend', paint); }); g.on('remove', () => { nowTurn++; map.off('moveend', paint); });
   return g;
 }
-const RAMP = ['#ffe08a', '#ffb347', '#f4722b', '#c81e1e', '#6a0011'];
+const RAMP = ['#4fb286', '#cfe58a', '#f79a2e', '#d3321d', '#5c0011'];
 function crimeLayer(d, kind) {                      // each square shaded by the half mile around it
   const g = L.layerGroup(), draw = L.canvas({padding: .1}), S = 2, seen = new Map(), covered = new Set();
   for (const k of d.at.keys()) { const x = Math.floor(Math.floor(k / 10000) / S), y = Math.floor(k % 10000 / S); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) covered.add((x + i) * 10000 + y + j); }
