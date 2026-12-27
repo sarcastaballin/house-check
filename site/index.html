@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <title>House Check</title>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <header>
@@ -71,7 +71,8 @@
       <li><b>Flood today:</b> the card asks FEMA first and uses the county's February 2026 copy if FEMA doesn't answer. The map always draws the county copy, so it covers Harris County only.</li>
       <li><b>Violent crime:</b> murder, sexual assault, robbery (taking something by force or threat), and serious assault (with a weapon or causing serious injury). Simple assaults and threats are not counted.</li>
       <li><b>Property crime:</b> burglary (breaking into a building), stolen cars, break-ins to cars, other theft such as shoplifting and packages, and arson.</li>
-      <li><b>Crime dates and storage:</b> the latest 12 full months Houston police have posted, which can be several months old. A job on GitHub downloads their public file twice a month, counts offenses in squares about 100 m wide, and publishes <a href="data/crime.json">one small file</a> beside this page. It holds counts only, no addresses. A count is not a risk.</li>
+      <li><b>Crime dates and storage:</b> the latest 12 full months Houston police have posted, which can be several months old. A job on GitHub downloads their public file twice a month, counts offenses in squares about 100 m wide, and publishes two small files beside this page: <a href="data/crime.json">counts by type</a> and <a href="data/where.json">property crime by place and street name</a>. Neither has house numbers. A count is not a risk.</li>
+      <li><b>Where it happens:</b> police record one type of place per offense, and a street name that can be the cross street for a corner property. Violent crime is left out of this breakdown to protect victims.</li>
       <li><b>City crime rates outside Houston:</b> FBI figures for 2023–2025, compiled by the <a href="https://github.com/etrnalb/houston-crime-map">houston-crime-map</a> project (MIT license).</li>
       <li><b>Superfund:</b> EPA's federal National Priorities List. State cleanup sites are not included.</li>
       <li><b>Privacy:</b> your address goes to the lookup services (Esri, Harris County, FEMA, EPA, Census) and the map tile provider sees the area you view. It isn't sent to GitHub.</li>
@@ -81,6 +82,6 @@
 </main>
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/LercDecode.js"></script>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

@@ -54,10 +54,10 @@ function readInput(s) {
 }
 
 async function geocode(text) {
-  const j = await retry(() => getJson(GEO + '?' + enc({SingleLine: text, outFields: 'Match_addr,Addr_type,City,Subregion,Region', maxLocations: 1, countryCode: 'USA', location: '-95.37,29.76', f: 'json'})));
+  const j = await retry(() => getJson(GEO + '?' + enc({SingleLine: text, outFields: 'Match_addr,Addr_type,City,Subregion,Region,StName', maxLocations: 1, countryCode: 'USA', location: '-95.37,29.76', f: 'json'})));
   const c = j.candidates && j.candidates[0];
   if (!c || c.score < 85 || !/Address|Subaddress/.test(c.attributes.Addr_type)) return null;
-  return {addr: c.attributes.Match_addr.replace(', Texas,', ', TX'), lat: c.location.y, lon: c.location.x, county: c.attributes.Subregion, state: c.attributes.Region,
+  return {addr: c.attributes.Match_addr.replace(', Texas,', ', TX'), lat: c.location.y, lon: c.location.x, county: c.attributes.Subregion, state: c.attributes.Region, street: (c.attributes.StName || '').toUpperCase(),
     exact: /^(PointAddress|Subaddress)$/.test(c.attributes.Addr_type)};
 }
 
@@ -204,6 +204,43 @@ const level = pc => LEVEL.findIndex(l => pc < l[0]);
 const date = (s, o) => new Date(s + 'T12:00:00Z').toLocaleDateString('en-US', {...o, timeZone: 'UTC'});
 const span = d => date(d.start, {month: 'short', day: 'numeric', year: 'numeric'}) + ' to ' + date(d.end, {month: 'short', day: 'numeric', year: 'numeric'});
 
+let whereData;
+function loadWhere() {
+  whereData = whereData || getJson('data/where.json?v=1', 30000).then(d => {
+    d.at = new Map(); d.on = new Map();
+    for (let i = 0; i < d.cells.length; i += 13) d.at.set(d.cells[i] * 10000 + d.cells[i + 1], d.cells.slice(i + 2, i + 13));
+    for (let i = 0; i < d.roads.length; i += 4) { const k = d.roads[i] * 10000 + d.roads[i + 1]; if (!d.on.has(k)) d.on.set(k, []); d.on.get(k).push([d.roads[i + 2], d.roads[i + 3]]); }
+    return d;
+  });
+  whereData.catch(() => { whereData = null; });
+  return whereData;
+}
+const roadName = ([n, t]) => (n + ' ' + t).trim().toLowerCase().replace(/(^|[\s-])[a-z]/g, c => c.toUpperCase());
+function whereBox(d, w, h, c) {                     // property crime by type of place and by street
+  const sum = Array(11).fill(0), road = new Map(), at = square(d, h.lat, h.lon), total = add(c, 'property');
+  for (const o of DISC) {
+    (w.at.get(at + o) || []).forEach((n, k) => { sum[k] += n; });
+    for (const [s, n] of w.on.get(at + o) || []) road.set(s, (road.get(s) || 0) + n);
+  }
+  if (!total || w.end !== d.end) return null;
+  const pct = (n, of) => Math.round(n / of * 100) + '%', box = el('div', 'crime');
+  box.append(el('h4', '', 'Where property crime happens'));
+  const names = ['Homes and apartments', 'Parking lots and garages', 'Streets', 'Shops and other businesses', 'Other or unknown'];
+  names.map((t, i) => [t, sum[i]]).sort((a, b) => b[1] - a[1]).forEach(([t, n]) => {
+    const r = el('div', 'bar'), track = el('div', 'track'), fill = el('div', 'fill'); fill.style.width = n / total * 100 + '%'; track.append(fill);
+    const top = el('div', 'barlabel'); top.append(el('span', '', t), el('span', '', fmt(n) + ' (' + pct(n, total) + ')')); r.append(top, track); box.append(r);
+  });
+  const list = el('ul'), li = t => list.append(el('li', '', t));
+  const top = [...road].sort((a, b) => b[1] - a[1]).slice(0, 3);
+  if (top.length) li('Busiest streets: ' + top.map(([s, n]) => roadName(w.streets[s]) + ' (' + fmt(n) + ')').join(', ') + '. Together, ' + pct(top.reduce((n, r) => n + r[1], 0), total) + ' of the total.');
+  if (h.street) {
+    const i = w.streets.findIndex(s => s[0] === h.street), n = road.get(i) || 0;
+    li('On ' + (i < 0 ? roadName([h.street, '']) : roadName(w.streets[i])) + ', this house\'s street: ' + fmt(n) + '.');
+  }
+  if (c[3]) li('Car break-ins: ' + pct(sum[6], c[3]) + ' in parking lots or garages, ' + pct(sum[5], c[3]) + ' at homes.');
+  if (c[5]) li('Burglaries: ' + fmt(sum[10]) + ' of ' + fmt(c[5]) + ' at homes.');
+  box.append(list); return box;
+}
 async function crimeFor(h) {
   const rate = VILLAGES.includes(h.city) ? [.1, 5.3] : h.city ? RATES[h.city] : COUNTY_RATE[h.county];
   if (h.cityKnown && h.city !== 'Houston') {
@@ -227,6 +264,8 @@ async function crimeFor(h) {
     const tot = el('tr', 'tot'); tot.append(el('td', '', 'Total'), el('td', '', fmt(n)), el('td', '', fmt(d.q[kind][50]))); t.append(tot);
     box.append(t); kids.push(box); out[kind[0]] = fmt(n) + ', ' + l[1].replace(' for Houston', '').toLowerCase();
   }
+  const w = await loadWhere().catch(() => null), box = w && whereBox(d, w, h, c);
+  kids.push(box || small('The breakdown by place and street isn\'t available right now.'));
   kids.push(small('Typical is the middle Houston block, counted the same way. Shops, offices and nightlife raise these counts.'));
   if (!h.cityKnown) kids.push(small('Couldn\'t confirm the city limits. Outside Houston these counts are too low.'));
   card('crime', ...kids);
@@ -329,7 +368,7 @@ async function showLayer(v) {
     const kind = $('#kind').value;
     try {
       const d = await loadCrime(); if (view !== v || $('#kind').value !== kind) return;
-      overlay = crimeLayer(d, kind); ['Lowest quarter', 'Below typical', 'Above typical', 'High', 'Top 10%'].forEach((t, i) => key(RAMP[i], t));
+      overlay = crimeLayer(d, kind); ['Low', 'Below typical', 'Above typical', 'High', 'Very high'].forEach((t, i) => key(RAMP[i], t));
       leg.push(el('span', '', NAME[kind] + ' within half a mile of each square, compared with the rest of Houston. ' + span(d) + '.'));
     } catch { $('#note').textContent = 'Crime data isn\'t available right now.'; }
   }

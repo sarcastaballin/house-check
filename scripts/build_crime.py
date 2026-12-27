@@ -48,13 +48,30 @@ def group(code):
     return CODE.get(code, 6 if code.startswith("23") else None)
 
 
+PLACES = ["home", "parking", "street", "business", "other"]
+
+
+def place(premise):
+    t = premise.lower()
+    if "residence" in t:
+        return 0
+    if "parking" in t:
+        return 1
+    if "highway" in t or "street" in t:
+        return 2
+    if not t.strip() or "unknown" in t:
+        return 4
+    return 3 if not re.search(r"park/|field|lake|school|church|abandoned|government|jail", t) else 4
+
+
 def rows(text):
     r = csv.reader(io.StringIO(text))
     head = next(r)
     c = {"d": pick(head, "rmsoccurrencedate", "occurrencedate"),
          "k": pick(head, "nibrsclass"), "n": pick(head, "offensecount"),
          "x": pick(head, "maplongitude", "longitude"),
-         "y": pick(head, "maplatitude", "latitude")}
+         "y": pick(head, "maplatitude", "latitude"), "m": pick(head, "premise"),
+         "s": pick(head, "streetname"), "t": pick(head, "streettype")}
     top = max(c.values())
     for row in r:
         if len(row) <= top:
@@ -70,7 +87,8 @@ def rows(text):
             x, y = float(row[c["x"]]), float(row[c["y"]])
         except ValueError:
             x = y = None
-        yield d, row[c["k"]].strip().upper().zfill(3), n, x, y
+        yield (d, row[c["k"]].strip().upper().zfill(3), n, x, y,
+               row[c["m"]], row[c["s"]].strip().upper(), row[c["t"]].strip().upper())
 
 
 def last_complete_month(per_month):
@@ -82,7 +100,7 @@ def last_complete_month(per_month):
 
 def build(data):
     per_month = Counter()
-    for d, _, n, _, _ in data:
+    for d, _, n, *_ in data:
         per_month[(d.year, d.month)] += n
     ey, em = last_complete_month(per_month)
     end = dt.date(ey + em // 12, em % 12 + 1, 1)          # first day after window
@@ -90,7 +108,7 @@ def build(data):
     before = dt.date(end.year - 2, end.month, 1)
     # per square: seven types, then last year's violent and property totals, then anything else
     cells, placed, total = defaultdict(lambda: [0] * 10), 0, 0
-    for d, k, n, x, y in data:
+    for d, k, n, x, y, *_ in data:
         if not before <= d < end:
             continue
         now, ok = d >= start, x is not None and LON0 < x < LON1 and LAT0 < y < LAT1
@@ -132,6 +150,32 @@ def build(data):
             "total": total, "placed": placed, "q": q, "cells": flat}
 
 
+def where(data, start, end):
+    """Property crime only: type of place and street name, per map square."""
+    cells, roads, kinds = defaultdict(lambda: [0] * 11), Counter(), defaultdict(Counter)
+    for d, k, n, x, y, premise, street, stype in data:
+        g = group(k)
+        if not start <= d <= end or g is None or g < VIOLENT_N or x is None:
+            continue
+        if not (LON0 < x < LON1 and LAT0 < y < LAT1):
+            continue
+        at, p = (int((x - LON0) / CELL), int((y - LAT0) / CELL)), place(premise)
+        cells[at][p] += n
+        if g == 3:
+            cells[at][5 + p] += n
+        if g == 5 and p == 0:
+            cells[at][10] += n
+        if street:
+            roads[(*at, street)] += n
+            kinds[street][stype] += n
+    names = sorted(kinds)
+    index = {s: i for i, s in enumerate(names)}
+    return {"start": start.isoformat(), "end": end.isoformat(), "places": PLACES,
+            "streets": [[s, kinds[s].most_common(1)[0][0]] for s in names],
+            "cells": [z for (i, j), c in sorted(cells.items()) for z in (i, j, *c)],
+            "roads": [z for (i, j, s), n in sorted(roads.items()) for z in (i, j, index[s], n)]}
+
+
 def main(out):
     data, this = [], dt.date.today().year
     for y in (this, this - 1, this - 2, this - 3):
@@ -148,8 +192,11 @@ def main(out):
     if not data:
         raise SystemExit("No HPD files could be downloaded")
     result = build(data)
-    with open(out, "w") as f:
-        json.dump(result, f, separators=(",", ":"))
+    extra = where(data, dt.date.fromisoformat(result["start"]), dt.date.fromisoformat(result["end"]))
+    for path, item in ((out, result), (out.replace("crime.json", "where.json"), extra)):
+        with open(path, "w") as f:
+            json.dump(item, f, separators=(",", ":"))
+    print(len(extra["streets"]), "streets,", sum(extra["roads"][3::4]), "property offenses with a street")
     print({k: result[k] for k in ("start", "end", "total", "placed")}, len(result["cells"]) // 11, "squares")
 
 
