@@ -113,9 +113,19 @@ async function draftAt(lat, lon) {
   const [x, y] = merc(lat, lon), cx = Math.floor(x - ORIGIN[0]), cy = Math.floor(ORIGIN[1] - y);
   return cellRank(await draftTile(9, Math.floor(cy / 256), Math.floor(cx / 256)), cx % 256, cy % 256);
 }
+async function nearestHigh(h) {               // metres from the house to the draft 100-year zone, within 300 m
+  const [x, y] = merc(h.lat, h.lon), cx = Math.floor(x - ORIGIN[0]), cy = Math.floor(ORIGIN[1] - y), k = Math.cos(h.lat * rad), n = Math.ceil(300 / k), need = new Map();
+  for (let c = (cx - n) >> 8; c <= (cx + n) >> 8; c++) for (let r = (cy - n) >> 8; r <= (cy + n) >> 8; r++) need.set(r + '/' + c, await draftTile(9, r, c));
+  let best = Infinity;
+  for (let j = -n; j <= n; j += 2) for (let i = -n; i <= n; i += 2) {
+    const d = i * i + j * j;
+    if (d < best && cellRank(need.get(((cy + j) >> 8) + '/' + ((cx + i) >> 8)), (cx + i) & 255, (cy + j) & 255) >= 3) best = d;
+  }
+  return Math.sqrt(best) * k <= 300 ? Math.sqrt(best) * k : null;
+}
 async function draftFor(h) {
   const house = await retry(() => draftAt(h.lat, h.lon));
-  const out = {house, lot: house, share: null};
+  const out = {house, lot: house, share: null, near: house < 3 ? await nearestHigh(h).catch(() => null) : null};
   if (h.lot) {
     const xs = h.lot.flat().map(p => p[0]), ys = h.lot.flat().map(p => p[1]);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), seen = [], N = 24;
@@ -158,6 +168,7 @@ async function nowFor(h) {
 function showFlood(id, r, foot) {
   const w = Z[r.house], kids = [big(w.t, w.c), el('p', '', w.d)];
   if (r.lot > r.house) kids.push(el('p', Z[r.lot].c, 'Part of the lot is in the ' + Z[r.lot].t.toLowerCase() + (r.share ? ' (about ' + Math.max(1, Math.round(r.share * 100)) + '% of it).' : '.')));
+  if (r.near != null) kids.push(el('p', 'warn', 'The draft 100-year floodplain comes within about ' + fmt(Math.max(10, Math.round(r.near * 3.281 / 10) * 10)) + ' ft of the house. Check whether nearby streets flood.'));
   if (foot) kids.push(small(foot));
   card(id, ...kids);
 }
