@@ -436,8 +436,9 @@ function crimeLayer(d, pick, h) {                   // one bubble per address, i
     const most = parts.indexOf(Math.max(...parts)); if (n >= 5 && most < 3 && parts[most] >= .6 * n) box.append(el('div', '', PART[most]));
     const a = el('a', '', 'Open in Maps'); a.target = '_blank'; a.rel = 'noopener';
     a.href = 'https://www.google.com/maps/search/?' + enc({api: 1, query: /^[1-9]\d*$/.test(s[0]) ? name + ', Houston, TX' : lat.toFixed(6) + ',' + lon.toFixed(6)}); box.append(a);
-    const hit = Math.max(size, 24), dot = el('span', '', size >= 22 ? String(n) : ''); dot.style.width = dot.style.height = size + 'px';
+    const hit = Math.max(size, 24), dot = el('span'); dot.style.width = dot.style.height = size + 'px';
     L.marker([lat, lon], {icon: L.divIcon({className: 'crimedot', html: dot, iconSize: [hit, hit]}), zIndexOffset: -n * 20, title: name + ', ' + n, alt: name + ', ' + n + (n === 1 ? ' crime' : ' crimes')}).bindPopup(box, {maxWidth: 250}).addTo(g);
+    if (size >= 22) L.marker([lat, lon], {icon: L.divIcon({className: 'crimenum', html: el('span', '', String(n)), iconSize: [size, size]}), interactive: false, keyboard: false, zIndexOffset: 9000}).addTo(g);
   }
   return {g, count};
 }
@@ -503,9 +504,10 @@ function nowDate() {                                // when the county last chan
   return nowDay;
 }
 async function showLayer(v) {
-  view = v; $('#note').textContent = ''; $('#kindbox').hidden = v !== 'crime';
+  const was = view; view = v; $('#note').textContent = ''; $('#kindbox').hidden = v !== 'crime';
   document.querySelectorAll('#layers button').forEach(b => b.setAttribute('aria-pressed', b.dataset.l === v));
   if (overlay) { overlay.remove(); overlay = null; }
+  $('#map').classList.toggle('tall', v === 'crime'); map.invalidateSize({animate: false}); if (v === 'crime' && was !== v && current) map.setView([current.lat, current.lon], 15, {animate: false});
   if (current && (v === 'lots') !== zoomed) { zoomed = v === 'lots'; map.setView([current.lat, current.lon], zoomed ? 17 : 15, {animate: false}); }
   const leg = [], key = (c, t) => { const s = el('span'), i = el('i'); i.style.background = c; s.append(i, t); leg.push(s); };
   if (v === 'draft' || v === 'now') {
