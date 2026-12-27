@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="origin">
+<meta name="robots" content="noindex">
+<title>House Check</title>
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>House Check</h1>
+  <form id="form">
+    <label for="q">Address or HAR link</label>
+    <div class="row">
+      <input id="q" type="text" autocomplete="off" autocapitalize="words" enterkeyhint="search" placeholder="1001 Bagby St, Houston, TX 77002">
+      <button type="submit">Check</button>
+    </div>
+  </form>
+  <p id="msg" role="status"></p>
+</header>
+<main>
+  <section id="report" hidden>
+    <div class="title"><h2 id="addr"></h2><button id="save" type="button">Save house</button></div>
+    <p id="place" class="muted"></p>
+    <div class="cols">
+      <div id="cards">
+        <article id="c-draft"><h3>Flood, draft new map</h3><div class="body"></div></article>
+        <article id="c-now"><h3>Flood, map in force today</h3><div class="body"></div></article>
+        <article id="c-crime"><h3>Crime within about half a mile</h3><div class="body"></div></article>
+        <article id="c-super"><h3>Superfund sites</h3><div class="body"></div></article>
+      </div>
+      <div class="mapwrap">
+        <div id="layers" role="group" aria-label="Map overlay">
+          <button type="button" data-l="draft" aria-pressed="true">Draft flood</button>
+          <button type="button" data-l="now" aria-pressed="false">Today's flood</button>
+          <button type="button" data-l="v" aria-pressed="false">Violent</button>
+          <button type="button" data-l="p" aria-pressed="false">Property</button>
+        </div>
+        <div id="map"></div>
+        <div id="legend"></div>
+      </div>
+    </div>
+    <p class="links">Also check: <a href="https://buyersaware.org" target="_blank" rel="noopener">Buyers Aware flood score</a> · <a href="https://communitycrimemap.com" target="_blank" rel="noopener">CommunityCrimeMap, recent incidents</a> · <a href="https://www.hcfcd.org/maapnext" target="_blank" rel="noopener">Official draft flood map</a></p>
+  </section>
+  <section id="savedbox" hidden>
+    <h2>Saved houses</h2>
+    <div class="scroll"><table><thead><tr><th>House</th><th>Draft flood</th><th>Flood today</th><th>Violent</th><th>Property</th><th>Superfund</th><th></th></tr></thead><tbody id="saved"></tbody></table></div>
+    <p class="muted">Saved on this device only.</p>
+  </section>
+  <details>
+    <summary>Set up one-tap checks</summary>
+    <h3>iPhone</h3>
+    <ol>
+      <li>Open the Shortcuts app, tap +, and name the shortcut <b>Check this house</b>.</li>
+      <li>Open its details (ⓘ) and turn on <b>Show in Share Sheet</b>. Set it to receive URLs and Text.</li>
+      <li>Add the action <b>URL Encode</b> with Shortcut Input.</li>
+      <li>Add the action <b>Open URLs</b> with this address, followed by the URL Encoded Text:<br><code id="base"></code></li>
+    </ol>
+    <p>Then in HAR, tap Share and choose Check this house.</p>
+    <h3>Laptop</h3>
+    <p>Drag this to your bookmarks bar, then click it on any HAR listing: <a id="bm" class="bm" href="#">Check this house</a></p>
+  </details>
+  <details>
+    <summary>Where the answers come from, and their limits</summary>
+    <ul>
+      <li><b>Draft flood:</b> Harris County Flood Control District's MAAPnext draft zones. Drafts can change and don't set insurance rules. Harris County only.</li>
+      <li><b>Flood today:</b> FEMA's National Flood Hazard Layer. If FEMA doesn't answer, the county's February 2026 copy is used and the card says so.</li>
+      <li><b>Crime:</b> offenses reported to Houston police, grouped into squares about 100 m wide. HPD posts months late. A count is not a risk: shops, offices and nightlife raise it. Violent means murder, rape, robbery and aggravated assault.</li>
+      <li><b>City crime rates outside Houston:</b> FBI figures for 2023–2025, compiled by the <a href="https://github.com/etrnalb/houston-crime-map">houston-crime-map</a> project (MIT license).</li>
+      <li><b>Superfund:</b> EPA's federal National Priorities List. State cleanup sites are not included.</li>
+      <li><b>Privacy:</b> your address goes to the lookup services (Esri, Harris County, FEMA, EPA, Census) and the map tile provider sees the area you view. It isn't sent to GitHub.</li>
+    </ul>
+    <p>Being outside a mapped zone doesn't mean a house can't flood. Ask the seller for flood history before you sign.</p>
+  </details>
+</main>
+<script src="vendor/leaflet.js"></script>
+<script src="vendor/LercDecode.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
