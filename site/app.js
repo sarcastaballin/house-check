@@ -84,10 +84,21 @@ function metresTo(lat, lon, rings) {          // to the nearest edge, 0 if insid
   return best;
 }
 async function getLot(h) {
-  const j = await getJson(PARCEL + '?' + enc({geometry: h.lon + ',' + h.lat, geometryType: 'esriGeometryPoint', inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: 'HCAD_NUM', returnGeometry: true, outSR: 4326, f: 'json'}), 10000);
-  const g = j.features && j.features[0] && j.features[0].geometry;
-  return g && g.rings ? g.rings : null;
+  const j = await getJson(PARCEL + '?' + enc({geometry: h.lon + ',' + h.lat, geometryType: 'esriGeometryPoint', inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: 'HCAD_NUM,tax_year,total_appraised_val,land_value,bld_value,new_owner_date,state_class,owner_name_1', returnGeometry: true, outSR: 4326, f: 'json'}), 10000);
+  const f = j.features && j.features[0], g = f && f.geometry;
+  if (!g || !g.rings) return null;
+  const {owner_name_1: owner, ...facts} = f.attributes;
+  // The owner's name is only used to tell a company from a person. It is never shown or kept.
+  facts.company = /\b(LLC|L L C|INC|LP|LLP|LTD|CORP|COMPANY|CO|HOMES|BUILDERS|PROPERTIES|INVESTMENTS?|HOLDINGS|PARTNERS|BANK|VENTURES|CAPITAL|GROUP|REALTY|FUND)\b/i.test(owner || '');
+  facts.sqft = area(g.rings);
+  return {rings: g.rings, facts};
 }
+function area(rings) {                              // square feet
+  let t = 0; const kx = R * rad * Math.cos(rings[0][0][1] * rad), ky = R * rad, [ox, oy] = rings[0][0];
+  for (const r of rings) for (let i = 1; i < r.length; i++) t += (r[i - 1][0] - ox) * (r[i][1] - oy) * kx * ky - (r[i][0] - ox) * (r[i - 1][1] - oy) * kx * ky;
+  return Math.abs(t / 2) * 10.7639;
+}
+const apart = (a, b, c, d) => Math.hypot((b - d) * R * rad * Math.cos(a * rad), (a - c) * R * rad);
 
 // ---------- draft flood map (stored as numbered image tiles)
 const ORIGIN = [-10682310.0906, 3525532.0364], tiles = new Map();
@@ -113,19 +124,21 @@ async function draftAt(lat, lon) {
   const [x, y] = merc(lat, lon), cx = Math.floor(x - ORIGIN[0]), cy = Math.floor(ORIGIN[1] - y);
   return cellRank(await draftTile(9, Math.floor(cy / 256), Math.floor(cx / 256)), cx % 256, cy % 256);
 }
-async function nearestHigh(h) {               // metres from the house to the draft 100-year zone, within 300 m
-  const [x, y] = merc(h.lat, h.lon), cx = Math.floor(x - ORIGIN[0]), cy = Math.floor(ORIGIN[1] - y), k = Math.cos(h.lat * rad), n = Math.ceil(300 / k), need = new Map();
-  for (let c = (cx - n) >> 8; c <= (cx + n) >> 8; c++) for (let r = (cy - n) >> 8; r <= (cy + n) >> 8; r++) need.set(r + '/' + c, await draftTile(9, r, c));
-  let best = Infinity;
+async function nearestDraft(h) {              // metres to the draft 100-year zone (within 300 m) and to street flooding areas (within 60 m)
+  const [x, y] = merc(h.lat, h.lon), cx = Math.floor(x - ORIGIN[0]), cy = Math.floor(ORIGIN[1] - y), k = Math.cos(h.lat * rad), n = Math.ceil(300 / k), t = new Map();
+  for (let c = (cx - n) >> 8; c <= (cx + n) >> 8; c++) for (let r = (cy - n) >> 8; r <= (cy + n) >> 8; r++) t.set(r + '/' + c, await draftTile(9, r, c));
+  let high = Infinity, street = Infinity;
   for (let j = -n; j <= n; j += 2) for (let i = -n; i <= n; i += 2) {
-    const d = i * i + j * j;
-    if (d < best && cellRank(need.get(((cy + j) >> 8) + '/' + ((cx + i) >> 8)), (cx + i) & 255, (cy + j) & 255) >= 3) best = d;
+    const d = i * i + j * j; if (d >= high && d >= street) continue;
+    const z = cellRank(t.get(((cy + j) >> 8) + '/' + ((cx + i) >> 8)), (cx + i) & 255, (cy + j) & 255);
+    if (z >= 3) high = Math.min(high, d); else if (z === 1) street = Math.min(street, d);
   }
-  return Math.sqrt(best) * k <= 300 ? Math.sqrt(best) * k : null;
+  const m = v => Math.sqrt(v) * k;
+  return {near: m(high) <= 300 ? m(high) : null, street: m(street) <= 60 ? m(street) : null};
 }
 async function draftFor(h) {
   const house = await retry(() => draftAt(h.lat, h.lon));
-  const out = {house, lot: house, share: null, near: house < 3 ? await nearestHigh(h).catch(() => null) : null};
+  const out = {house, lot: house, share: null, ...(house < 3 ? await nearestDraft(h).catch(() => ({})) : {})};
   if (h.lot) {
     const xs = h.lot.flat().map(p => p[0]), ys = h.lot.flat().map(p => p[1]);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), seen = [], N = 24;
@@ -168,7 +181,9 @@ async function nowFor(h) {
 function showFlood(id, r, foot) {
   const w = Z[r.house], kids = [big(w.t, 'tag ' + w.c), el('p', '', w.d)];
   if (r.lot > r.house) kids.push(el('p', Z[r.lot].c, 'Part of the lot is in the ' + Z[r.lot].t.toLowerCase() + (r.share ? ' (about ' + Math.max(1, Math.round(r.share * 100)) + '% of it).' : '.')));
-  if (r.near != null) kids.push(el('p', 'warn', 'The draft 100-year floodplain comes within about ' + fmt(Math.max(10, Math.round(r.near * 3.281 / 10) * 10)) + ' ft of the house. Check whether nearby streets flood.'));
+  const ft = m => fmt(Math.max(10, Math.round(m * 3.281 / 10) * 10)) + ' ft';
+  if (r.near != null) kids.push(el('p', 'warn', 'The draft 100-year floodplain comes within about ' + ft(r.near) + ' of the house. Check whether nearby streets flood.'));
+  else if (r.street != null && r.lot === 0) kids.push(el('p', 'warn', 'Street flooding area about ' + ft(r.street) + ' away. The house may stay dry while the street fills in heavy rain.'));
   if (foot) kids.push(small(foot));
   card(id, ...kids);
 }
@@ -293,6 +308,84 @@ async function superFor(h) {
   card('super', ...kids);
   return mi(n.m);
 }
+
+// ---------- Harvey (FEMA's modeled damage list from 1 Sep 2017)
+const HARVEY = {1: ['Affected', 'warn'], 2: ['Minor damage', 'warn'], 3: ['Major damage', 'bad'], 4: ['Destroyed', 'bad']};
+let harveyIndex;
+async function harveyFor(h) {
+  if (!/Harris/.test(h.county)) return card('harvey', big('Not covered'), el('p', '', 'This list only covers Harris County.'));
+  harveyIndex = harveyIndex || getJson('harvey/index.json').then(a => new Set(a)); harveyIndex.catch(() => { harveyIndex = null; });
+  const have = await harveyIndex, D = .0016, want = new Set();
+  for (const a of [h.lat - D, h.lat + D]) for (const b of [h.lon - D, h.lon + D]) want.add(Math.floor(a * 20) + '_' + Math.floor(b * 20));
+  const rows = (await Promise.all([...want].filter(k => have.has(k)).map(k => getJson('harvey/' + k + '.json')))).flat();
+  const mine = h.facts && rows.find(r => r[0] === h.facts.HCAD_NUM), near = rows.filter(r => r !== mine && apart(h.lat, h.lon, r[3], r[4]) <= 152.4).length;
+  const kids = [];
+  if (mine) kids.push(big('Estimated: ' + HARVEY[mine[1]][0].toLowerCase(), 'tag ' + HARVEY[mine[1]][1]), el('p', '', mine[2] >= .1 ? 'About ' + mine[2] + ' ft of water in the building.' : 'Little or no water inside the building.'));
+  else kids.push(big(h.facts ? 'House not on FEMA\'s estimate' : 'Couldn\'t match this lot', 'tag plain'));
+  kids.push(el('p', near ? 'warn' : '', near ? fmt(near) + (near === 1 ? ' other property' : ' other properties') + ' within 500 ft ' + (near === 1 ? 'is' : 'are') + ' on it.' : 'No other properties within 500 ft are on it.'));
+  kids.push(small('An early computer estimate from September 2017, not an inspection. It misses many homes that flooded, so ask the seller: Texas\'s disclosure form asks about past flood claims.'));
+  card('harvey', ...kids);
+}
+
+// ---------- ground sinking
+const SINK = 'https://services8.arcgis.com/7yRcAUzp7kyx5Z0i/arcgis/rest/services/AGOL_SubsRate21_25_view/FeatureServer/0/query';
+async function sinkFor(h) {
+  const j = await retry(() => getJson(SINK + '?' + enc({where: 'Rate2025 IS NOT NULL', geometry: [h.lon - .25, h.lat - .22, h.lon + .25, h.lat + .22].join(), geometryType: 'esriGeometryEnvelope', inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: 'Name,Lat,Long,Rate2025', returnGeometry: true, outSR: 4326, f: 'json'})));
+  const s = j.features.map(f => ({r: f.attributes.Rate2025, m: apart(h.lat, h.lon, f.geometry.y, f.geometry.x)})).sort((a, b) => a.m - b.m)[0];
+  if (!s) return card('sink', big('No station nearby'), el('p', '', 'The nearest GPS station is more than about 15 miles away.'));
+  const inch = s.r / 2.54, l = s.r < .5 ? ['Little or none', 'ok'] : s.r < 1 ? ['Some sinking', 'warn'] : ['Sinking fast', 'bad'];
+  card('sink', big(l[0], 'tag ' + l[1]), el('p', '', s.r <= .05 ? 'No measurable sinking, on average from 2021 to 2025.' : (inch < .1 ? 'Less than 0.1' : 'About ' + inch.toFixed(1)) + ' inches a year, on average from 2021 to 2025.'),
+    small('Measured at the nearest GPS station, ' + (s.m / 1609.34).toFixed(1) + ' miles away, not at the house.'));
+}
+
+// ---------- property record
+function factsFor(h) {
+  const f = h.facts, money = n => '$' + fmt(Math.round(n));
+  const link = el('a', '', 'Look up the official record'); link.href = 'https://search.hcad.org/'; link.target = '_blank'; link.rel = 'noopener';
+  if (!f) return card('facts', big('No record found'), el('p', '', /Harris/.test(h.county) ? 'The appraisal district didn\'t return this lot.' : 'Only Harris County lots are covered.'));
+  const t = el('table', 'facts'), row = (a, b) => { const r = el('tr'); r.append(el('td', '', a), el('td', '', b)); t.append(r); };
+  if (f.total_appraised_val) row('Appraised value, ' + f.tax_year, money(f.total_appraised_val));
+  if (f.land_value) row('Land / building', money(f.land_value) + ' / ' + money(f.bld_value || 0));
+  if (f.sqft) row('Lot size', fmt(Math.round(f.sqft / 10) * 10) + ' sq ft');
+  if (f.new_owner_date) row('Current owner since', new Date(f.new_owner_date).toLocaleDateString('en-US', {month: 'short', year: 'numeric', timeZone: 'UTC'}));
+  row('Owner type', f.company ? 'Looks like a company' : 'Looks like a person or trust');
+  row('Account number', f.HCAD_NUM);
+  const p = el('p'); p.append(link); const kids = [t];
+  if (f.new_owner_date && Date.now() - f.new_owner_date < 550 * 864e5) kids.push(el('p', 'warn', 'It changed hands recently. Ask what was renovated and whether permits were pulled.'));
+  kids.push(p, small('The tax value isn\'t a sale price. Texas doesn\'t make sale prices public.'));
+  card('facts', ...kids);
+}
+
+// ---------- drive times
+const PKEY = 'house-check-places';
+const places = () => { try { return JSON.parse(localStorage.getItem(PKEY)) || []; } catch { return []; } };
+const setPlaces = a => { try { localStorage.setItem(PKEY, JSON.stringify(a)); return true; } catch { return false; } };
+async function driveFor(h) {
+  const a = places(), list = el('div'), me = turn;
+  $('#drive').replaceChildren(list);
+  if (!a.length) return list.append(el('p', '', 'Add work or anywhere you go often. Saved on this device only.'));
+  list.append(small('Working out drive times…'));
+  let j = null;
+  try { j = await getJson('https://router.project-osrm.org/table/v1/driving/' + [h, ...a].map(p => p.lon.toFixed(5) + ',' + p.lat.toFixed(5)).join(';') + '?sources=0&annotations=duration,distance'); if (j.code !== 'Ok') j = null; } catch { /* links still work */ }
+  if (me !== turn || !list.isConnected) return;
+  const t = el('table', 'facts');
+  a.forEach((p, i) => {
+    const r = el('tr'), d = el('td'), n = el('td', '', p.name), s = j && j.durations[0][i + 1];
+    d.append(el('div', 'num', s != null ? Math.max(1, Math.round(s / 60)) + ' min, ' + (j.distances[0][i + 1] / 1609.34).toFixed(1) + ' mi' : 'No estimate'));
+    const g = el('a', '', 'Live traffic'); g.target = '_blank'; g.rel = 'noopener'; g.href = 'https://www.google.com/maps/dir/?' + enc({api: 1, origin: h.addr, destination: p.addr, travelmode: 'driving'});
+    const x = el('button', 'link', 'Remove'); x.type = 'button'; x.setAttribute('aria-label', 'Remove ' + p.name); x.onclick = () => { setPlaces(places().filter(q => q.addr !== p.addr)); driveFor(h); };
+    d.append(g, ' · ', x); r.append(n, d); t.append(r);
+  });
+  list.replaceChildren(t, small('Times are with empty roads. Rush hour can take much longer, so check Live traffic.'));
+}
+$('#addplace').onsubmit = async e => {
+  e.preventDefault(); const n = $('#pname').value.trim(), q = $('#paddr').value.trim(), m = $('#pmsg'); if (!q) return;
+  m.textContent = 'Finding the address…'; let g = null;
+  try { g = await geocode(q); } catch { m.textContent = 'The address lookup didn\'t answer. Try again.'; return; }
+  if (!g || g.state !== 'Texas') { m.textContent = 'Couldn\'t find that address in Texas. Add the city or ZIP.'; return; }
+  if (!setPlaces([...places().filter(p => p.addr !== g.addr), {name: n || g.addr.split(',')[0], addr: g.addr, lat: g.lat, lon: g.lon}].slice(-8))) { m.textContent = 'This browser is blocking storage, so it can\'t be saved.'; return; }
+  m.textContent = ''; $('#addplace').reset(); $('#addbox').open = false; if (current) driveFor(current);
+};
 
 // ---------- map
 let map, houseLayer, siteLayer, overlay, view = 'draft';
@@ -421,16 +514,18 @@ async function check(raw) {
   if (!h || h.state !== 'Texas') return say('Couldn\'t find that address in Texas. Check the street number and ZIP.', true);
   current = h; $('#addr').textContent = h.addr; document.title = h.addr.split(',')[0] + ' · House Check';
   $('#place').textContent = h.exact ? '' : 'Location estimated from the street, not the exact building. Check the dot on the map.';
-  for (const id of ['draft', 'now', 'crime', 'super']) card(id, small('Checking…'));
-  $('#report').hidden = false; say(''); syncSave(); drawMap(h);
+  for (const id of ['draft', 'now', 'harvey', 'crime', 'sink', 'super', 'facts']) card(id, small('Checking…'));
+  $('#report').hidden = false; say(''); syncSave(); drawMap(h); driveFor(h);
 
   const [lot, place] = await Promise.allSettled([/Harris/.test(h.county) ? getLot(h) : null,
     retry(() => getJson(PLACE + '?' + enc({geometry: h.lon + ',' + h.lat, geometryType: 'esriGeometryPoint', inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: 'BASENAME', returnGeometry: false, f: 'json'})))]);
   if (me !== turn) return;
-  h.lot = lot.value || null;
+  h.lot = lot.value ? lot.value.rings : null; h.facts = lot.value ? lot.value.facts : null;
   h.cityKnown = place.status === 'fulfilled'; h.city = h.cityKnown && place.value.features.length ? place.value.features[0].attributes.BASENAME : '';
   if (h.lot) L.polygon(h.lot.map(flip), {color: '#000', weight: 3, fill: false, interactive: false}).addTo(houseLayer);
   const sum = {}, fail = id => () => { if (me === turn) card(id, big('No answer'), el('p', '', 'The source didn\'t respond, so this is unknown, not clear. Press Check to retry.')); };
+  factsFor(h);
+  harveyFor(h).catch(fail('harvey')); sinkFor(h).catch(fail('sink'));
   const live = f => r => { if (me === turn) f(r); };
   await Promise.all([
     /Harris/.test(h.county) ? draftFor(h).then(live(r => { sum.draft = Z[r.lot].t; showFlood('draft', r, 'Draft, not final. Could change before FEMA adopts it.'); })).catch(fail('draft'))

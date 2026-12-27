@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <title>House Check</title>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <header>
@@ -29,8 +29,18 @@
       <div id="cards">
         <article id="c-draft"><h3>Flood, draft new map</h3><div class="body"></div></article>
         <article id="c-now"><h3>Flood, map in force today</h3><div class="body"></div></article>
+        <article id="c-harvey"><h3>Hurricane Harvey, 2017</h3><div class="body"></div></article>
+        <article id="c-sink"><h3>Ground sinking</h3><div class="body"></div></article>
         <article id="c-crime"><h3>Crime reported within half a mile</h3><div class="body"></div></article>
         <article id="c-super"><h3>Superfund sites</h3><div class="body"></div></article>
+        <article id="c-facts"><h3>Property record</h3><div class="body"></div></article>
+        <article id="c-drive"><h3>Drive times</h3><div id="drive"></div>
+          <details id="addbox"><summary>Add a place</summary>
+            <form id="addplace">
+              <label for="pname">Name</label><input id="pname" autocomplete="off" placeholder="Work">
+              <label for="paddr">Address</label><input id="paddr" autocomplete="off" required placeholder="1001 Bagby St, Houston, TX 77002">
+              <button type="submit">Add place</button><p id="pmsg" role="status"></p>
+            </form></details></article>
       </div>
       <div class="mapwrap">
         <div id="layers" role="group" aria-label="Map overlay">
@@ -74,14 +84,18 @@
       <li><b>Crime dates and storage:</b> the latest 12 full months Houston police have posted, which can be several months old. A job on GitHub downloads their public file twice a month, counts offenses in squares about 100 m wide, and publishes two small files beside this page: <a href="data/crime.json">counts by type</a> and <a href="data/where.json">property crime by place and street name</a>. Neither has house numbers. A count is not a risk.</li>
       <li><b>Where it happens:</b> police record one type of place per offense, and a street name that can be the cross street for a corner property. Violent crime is left out of this breakdown to protect victims.</li>
       <li><b>City crime rates outside Houston:</b> FBI figures for 2023–2025, compiled by the <a href="https://github.com/etrnalb/houston-crime-map">houston-crime-map</a> project (MIT license).</li>
+      <li><b>Harvey:</b> FEMA's computer estimate of September 1, 2017, about 69,000 Harris County properties, matched to appraisal accounts by the <a href="https://github.com/JustinGOSSES/Harvey_FEMA-HCAD_merged">Harvey_FEMA-HCAD_merged</a> project. Individual flood claims are private under federal law.</li>
+      <li><b>Ground sinking:</b> average yearly rate for 2021–2025 from the <a href="https://hgsubsidence.org/">Harris-Galveston Subsidence District</a>. Under 0.2 inches a year is shown as little or none, and over 0.4 as sinking fast. Those cutoffs are this page's own.</li>
+      <li><b>Property record:</b> Harris Central Appraisal District. Owner names are left off this page.</li>
+      <li><b>Drive times:</b> <a href="https://project-osrm.org/">OSRM</a> with OpenStreetMap roads, without traffic. Your places stay on this device.</li>
       <li><b>Superfund:</b> EPA's federal National Priorities List. State cleanup sites are not included.</li>
-      <li><b>Privacy:</b> your address goes to the lookup services (Esri, Harris County, FEMA, EPA, Census) and the map tile provider sees the area you view. It isn't sent to GitHub.</li>
+      <li><b>Privacy:</b> your address goes to the lookup services (Esri, Harris County, FEMA, EPA, Census, the subsidence district and OSRM) and the map tile provider sees the area you view. It isn't sent to GitHub.</li>
     </ul>
     <p>Being outside a mapped zone doesn't mean a house can't flood. Ask the seller for flood history before you sign.</p>
   </details>
 </main>
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/LercDecode.js"></script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

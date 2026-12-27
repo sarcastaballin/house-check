@@ -22,7 +22,7 @@ article{border:1px solid var(--line);border-radius:10px;padding:14px 16px}
 article p{margin:6px 0 0}.big{font-size:18px;font-weight:700}
 .tag{display:inline-block;color:#fff;border-radius:6px;padding:4px 10px;font-weight:700}
 .tag.bad{background:var(--bad)}.tag.warn{background:var(--warn)}.tag.ok{background:var(--ok)}
-p.bad{color:var(--bad);font-weight:600}p.warn{color:var(--warn);font-weight:600}
+p.bad:not(.tag){color:var(--bad);font-weight:600}p.warn:not(.tag){color:var(--warn);font-weight:600}
 .small{color:var(--mut);font-size:15px}
 .crime{margin-top:14px;padding-top:14px;border-top:1px solid var(--line)}
 .crimetop{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;justify-content:space-between}.crimetop .tag{font-size:15px}
@@ -45,3 +45,8 @@ code{word-break:break-all;border:1px solid var(--line);border-radius:5px;padding
 .bar{margin-top:10px}.barlabel{display:flex;justify-content:space-between;gap:12px;font-size:16px}
 .track{height:12px;background:#e3e7ee;border-radius:6px;margin-top:3px;overflow:hidden}.fill{height:100%;background:var(--acc)}
 .crime ul{margin:14px 0 0;padding-left:20px}.crime li{margin-bottom:6px}
+.tag.plain{background:#3d4452}
+.facts td{padding:7px 0}.facts td+td{text-align:right;padding-left:12px}.facts .num{font-weight:700}
+button.link{border:0;padding:0;min-height:32px;background:none;color:var(--acc);text-decoration:underline;font-weight:400;font-size:16px}
+#addbox{margin-top:12px;padding-top:8px}#addplace input{width:100%;margin-bottom:10px}#pmsg{margin:8px 0 0}#pmsg:empty{display:none}
+@media (max-width:899px){.mapwrap{order:-1}#map{height:320px}}
