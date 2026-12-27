@@ -5,6 +5,7 @@ const DRAFT = 'https://tiledimageservices2.arcgis.com/nLl0k0Mja5hnSeSl/arcgis/re
 const FEMA = 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer';
 const COUNTY = 'https://services2.arcgis.com/nLl0k0Mja5hnSeSl/arcgis/rest/services/FEMA_Effective_Floodplains/FeatureServer/0/query';
 const PARCEL = 'https://www.gis.hctx.net/arcgis/rest/services/HCAD/Parcels/MapServer/0/query';
+const BUILDING = 'https://geohwp.houstontx.gov/arcgis/rest/services/03_BaseData_External/Parcels_Current/FeatureServer/2/query';   // city's copy of the appraisal records
 const PLACE = 'https://tigerweb.geo.census.gov/arcgis/rest/services/TIGERweb/Places_CouSub_ConCity_SubMCD/MapServer/4/query';
 const EPA = 'https://services.arcgis.com/cJ9YHowT8TU7DUyn/arcgis/rest/services/FAC_Superfund_Site_Boundaries_EPA_Public/FeatureServer/0/query';
 const GEO = 'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer/findAddressCandidates';
@@ -84,16 +85,23 @@ function metresTo(lat, lon, rings) {          // to the nearest edge, 0 if insid
   return best;
 }
 async function getLot(h) {
-  const j = await getJson(PARCEL + '?' + enc({geometry: h.lon + ',' + h.lat, geometryType: 'esriGeometryPoint', inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: 'HCAD_NUM,tax_year,total_appraised_val,land_value,bld_value,new_owner_date,state_class,owner_name_1', returnGeometry: true, outSR: 4326, f: 'json'}), 10000);
+  const j = await getJson(PARCEL + '?' + enc({geometry: h.lon + ',' + h.lat, geometryType: 'esriGeometryPoint', inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: 'HCAD_NUM,tax_year,total_appraised_val,land_value,bld_value,new_owner_date,state_class,land_sqft,owner_name_1,mail_addr_1,mail_addr_2,site_str_num,site_str_name', returnGeometry: true, outSR: 4326, f: 'json'}), 10000);
   const f = j.features && j.features[0], g = f && f.geometry;
   if (!g || !g.rings) return null;
-  const {owner_name_1: owner, ...facts} = f.attributes;
-  // The owner's name is only used to sort it into a type. It is never shown or kept.
+  const {owner_name_1: owner, mail_addr_1: m1, mail_addr_2: m2, site_str_num: num, site_str_name: street, ...facts} = f.attributes;
+  // The owner's name and mailing address are only used to work out the two labels below. They are never shown or kept.
+  const mail = [m1, m2].map(m => (m || '').trim().toUpperCase()).filter(Boolean), site = (street || '').trim().toUpperCase();
+  if (mail.length && num && site) facts.mail = mail.some(m => m.startsWith(num + ' ') && m.includes(site)) ? 'This house' : 'Somewhere else';
   facts.owner = !(owner || '').trim() || /CURRENT OWNER/i.test(owner) ? 'Not listed'
     : /\b(TRUST|TRUSTEES?|TRS?|TRST|LIVING TR|REVOCABLE)\b/i.test(owner) ? 'Trust'
     : /\b(LLC|L L C|INC|LP|LLP|LTD|CORP|COMPANY|CO|HOMES|BUILDERS|PROPERTIES|INVESTMENTS?|HOLDINGS|PARTNERS|BANK|VENTURES|CAPITAL|GROUP|REALTY|FUND)\b/i.test(owner) ? 'Company' : 'Person';
-  facts.sqft = area(g.rings);
+  facts.sqft = facts.land_sqft || area(g.rings);
   return {rings: g.rings, facts};
+}
+async function getBuilding(id) {                    // year built, size and the earlier value
+  if (!/^\d+$/.test(id)) return null;
+  const j = await getJson(BUILDING + '?' + enc({where: "PARCEL_ID='" + id + "'", outFields: 'TAX_YEAR,YEAR_BUILT,YR_REMODEL,TOTIMPSQFT,BUILDCOUNT,APP_VALUE', returnGeometry: false, f: 'json'}), 12000);
+  return j.features && j.features[0] ? j.features[0].attributes : null;
 }
 function area(rings) {                              // square feet
   let t = 0; const kx = R * rad * Math.cos(rings[0][0][1] * rad), ky = R * rad, [ox, oy] = rings[0][0];
@@ -315,11 +323,21 @@ function factsFor(h) {
   const link = el('a', '', 'Look up the official record'); link.href = 'https://search.hcad.org/'; link.target = '_blank'; link.rel = 'noopener';
   if (!f) return card('facts', big('No record found'), el('p', '', /Harris/.test(h.county) ? 'The appraisal district didn\'t return this lot.' : 'Only Harris County lots are covered.'));
   const t = el('table', 'facts'), row = (a, b) => { const r = el('tr'); r.append(el('td', '', a), el('td', '', b)); t.append(r); };
-  if (f.total_appraised_val) row('Appraised value, ' + f.tax_year, money(f.total_appraised_val));
-  if (f.land_value) row('Land / building', money(f.land_value) + ' / ' + money(f.bld_value || 0));
+  const b = f.building, years = v => [...new Set((v || '').split(',').map(y => +y).filter(y => y > 1700))].sort().join(' and ');
+  if (b === undefined) row('Year built', 'Checking…');
+  else if (b === 'fail') row('Year built', 'Couldn\'t load');
+  else if (b) {
+    if (years(b.YEAR_BUILT)) row('Year built', years(b.YEAR_BUILT));
+    if (years(b.YR_REMODEL)) row('Remodeled', years(b.YR_REMODEL));
+    if (b.TOTIMPSQFT) row('Living area', fmt(b.TOTIMPSQFT) + ' sq ft' + (b.BUILDCOUNT > 1 ? ' in ' + b.BUILDCOUNT + ' buildings' : ''));
+  }
   if (f.sqft) row('Lot size', fmt(Math.round(f.sqft / 10) * 10) + ' sq ft');
+  if (f.total_appraised_val) row('Appraised value, ' + f.tax_year, money(f.total_appraised_val));
+  if (b && b.APP_VALUE && b.TAX_YEAR < f.tax_year) row('Value in ' + b.TAX_YEAR, money(b.APP_VALUE));
+  if (f.land_value) row('Land / building', money(f.land_value) + ' / ' + money(f.bld_value || 0));
   if (f.new_owner_date) row('Current owner since', new Date(f.new_owner_date).toLocaleDateString('en-US', {month: 'short', year: 'numeric', timeZone: 'UTC'}));
   row('Owner type', f.owner);
+  if (f.mail) row('Owner\'s mail goes to', f.mail);
   row('Account number', f.HCAD_NUM);
   const p = el('p'); p.append(link); const kids = [t];
   if (f.new_owner_date && Date.now() - f.new_owner_date < 550 * 864e5) kids.push(el('p', 'warn', 'It changed hands recently. Ask what was renovated and whether permits were pulled.'));
@@ -504,6 +522,7 @@ async function check(raw) {
   factsFor(h);
   sinkFor(h).catch(fail('sink'));
   const live = f => r => { if (me === turn) f(r); };
+  if (h.facts) getBuilding(h.facts.HCAD_NUM).then(b => { h.facts.building = b; }, () => { h.facts.building = 'fail'; }).then(live(() => factsFor(h)));
   await Promise.all([
     /Harris/.test(h.county) ? draftFor(h).then(live(r => { sum.draft = Z[r.lot].t; h.flood.draft = r; floodLine(); })).catch(live(() => { h.flood.draft = 'fail'; floodLine(); }))
       : (sum.draft = 'Harris only'),

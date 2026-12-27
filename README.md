@@ -21,7 +21,7 @@ new draft), reported crime and Superfund sites. Works on a phone or a laptop.
 - Ground sinking: Harris-Galveston Subsidence District, 2021-2025. The low, some and
   fast cutoffs (0.2 and 0.4 inches a year) are this project's own.
 - Superfund: EPA National Priorities List. State cleanup sites are not included.
-- Property record: Harris Central Appraisal District. Owner names are never shown.
+- Property record: Harris Central Appraisal District. Year built, remodel year, living area and the previous year's value come from the City of Houston's copy of its records. Owner names and mailing addresses are never shown.
 - Drive times: OSRM on OpenStreetMap roads, without traffic. Address lookup: Esri.
 - Addresses go to those services from the browser. Saved houses and places stay on
   the device.
