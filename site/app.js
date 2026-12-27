@@ -126,21 +126,9 @@ async function draftAt(lat, lon) {
   const [x, y] = merc(lat, lon), cx = Math.floor(x - ORIGIN[0]), cy = Math.floor(ORIGIN[1] - y);
   return cellRank(await draftTile(9, Math.floor(cy / 256), Math.floor(cx / 256)), cx % 256, cy % 256);
 }
-async function nearestDraft(h) {              // metres to the draft 100-year zone (within 300 m) and to street flooding areas (within 60 m)
-  const [x, y] = merc(h.lat, h.lon), cx = Math.floor(x - ORIGIN[0]), cy = Math.floor(ORIGIN[1] - y), k = Math.cos(h.lat * rad), n = Math.ceil(300 / k), t = new Map();
-  for (let c = (cx - n) >> 8; c <= (cx + n) >> 8; c++) for (let r = (cy - n) >> 8; r <= (cy + n) >> 8; r++) t.set(r + '/' + c, await draftTile(9, r, c));
-  let high = Infinity, street = Infinity;
-  for (let j = -n; j <= n; j += 2) for (let i = -n; i <= n; i += 2) {
-    const d = i * i + j * j; if (d >= high && d >= street) continue;
-    const z = cellRank(t.get(((cy + j) >> 8) + '/' + ((cx + i) >> 8)), (cx + i) & 255, (cy + j) & 255);
-    if (z >= 3) high = Math.min(high, d); else if (z === 1) street = Math.min(street, d);
-  }
-  const m = v => Math.sqrt(v) * k;
-  return {near: m(high) <= 300 ? m(high) : null, street: m(street) <= 60 ? m(street) : null};
-}
 async function draftFor(h) {
   const house = await retry(() => draftAt(h.lat, h.lon));
-  const out = {house, lot: house, share: null, ...(house < 3 ? await nearestDraft(h).catch(() => ({})) : {})};
+  const out = {house, lot: house, share: null};
   if (h.lot) {
     const xs = h.lot.flat().map(p => p[0]), ys = h.lot.flat().map(p => p[1]);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), seen = [], N = 24;
