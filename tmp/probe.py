@@ -8,7 +8,7 @@ R=[];seen=False
 for y in (2025,2026):
     r=csv.reader(io.StringIO(fetch(y).lstrip('\ufeff'))); h=next(r)
     if not seen: print('COLUMNS',h); seen=True
-    c={k:B.pick(h,*v) for k,v in dict(d=['rmsoccurrencedate'],hr=['rmsoccurrencehour'],k=['nibrsclass'],x=['maplongitude'],y=['maplatitude'],m=['premise'],s=['streetname'],t=['streettype'],b=['blockrange']).items()}
+    c={k:B.pick(h,*v) for k,v in dict(d=['rmsoccurrencedate','occurrencedate'],hr=['occurrencehour'],k=['nibrsclass'],x=['maplongitude'],y=['maplatitude'],m=['premise'],s=['streetname'],t=['streettype'],b=['blockrange','streetnumber']).items()}
     try: c['sf']=B.pick(h,'suffix')
     except SystemExit: c['sf']=None
     for w in r:
@@ -22,6 +22,8 @@ g=lambda k:B.group(k)
 S=[r for r in R if g(r[0]) is not None]
 print('rows',len(R),'grouped',len(S),'no point',sum(r[1] is None for r in S),'no block',sum(not r[4] for r in S),'no street',sum(not r[5].strip() for r in S),'no premise',sum(not r[3] for r in S))
 print('sample block/coords (property)',[(r[4],r[5],r[6],r[3]) for r in S if r[0] in PROP and r[1]][:4])
+nn=[num0 for r in S for num0 in [r[4]]]
+print('street number: ends 00',sum(str(b).endswith('00') for b in nn),'has dash',sum('-' in b for b in nn),'other',sum(1 for b in nn if b and not b.endswith('00') and '-' not in b),'endings',Counter(b[-2:] for b in nn).most_common(6))
 P=Counter(r[3] for r in S if g(r[0])>=3); print('PREMISES property',P.most_common(45))
 m=lambda a,b:math.hypot((a[0]-b[0])*B.M_LON,(a[1]-b[1])*B.M_LAT)
 bl=defaultdict(list)
