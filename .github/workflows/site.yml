@@ -30,15 +30,6 @@ jobs:
             curl -fsS -o site/data/$f.json "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/$f.json" || rm -f site/data/$f.json
           done
           echo "::warning::Crime data was not refreshed"
-      - name: Build flood claims data from FEMA
-        id: claims
-        continue-on-error: true
-        run: python3 scripts/build_claims.py site/data/claims.json
-      - name: Keep the previous claims data if FEMA's site failed
-        if: steps.claims.outcome == 'failure'
-        run: |
-          curl -fsS -o site/data/claims.json "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/claims.json" || rm -f site/data/claims.json
-          echo "::warning::Flood claims data was not refreshed"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
