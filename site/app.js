@@ -176,7 +176,6 @@ async function nowFor(h) {
 function floodLine() {                              // one line under the flood map about this house
   const p = $('#floodline'), on = view === 'draft' || view === 'now', r = on && current && current.flood && current.flood[view];
   p.className = ''; p.textContent = '';
-  if (view === 'lots' && current && current.lots) { p.className = current.lots.warn ? 'warn' : ''; p.textContent = current.lots.text; return; }
   if (!r) return;
   if (r === 'fail') { p.textContent = 'Couldn\'t check this house against the map. Press Check to try again.'; return; }
   const zone = n => Z[n].t.toLowerCase();             // short on purpose: the map shows the rest
@@ -448,9 +447,7 @@ const tidy = t => { const u = USE.find(x => x[0].test(t)); if (u) return u[1]; t
 function lotKind(a, thin) {                         // null means an ordinary house, or nothing worth showing
   const c = a.STATECLASS || '', u = a.LANDUSE_DS || '', style = (a.BLDG_STYDS || '').split(',')[0], size = a.TOT_LANDAR || 0;
   const built = Math.max(0, ...(a.YEAR_BUILT || '').split(',').map(Number).filter(y => y > 1700));
-  const line = /^electric/i.test(u) ? (/substation/i.test(u) ? 'Electric substation' : 'Power company land') : /railroad/i.test(u) ? 'Railroad land' : /pipeline/i.test(u) ? 'Pipeline land' : null;
-  if (line) return {line};
-  if (/private street|open space|retention|condo land|nominal value vacant|vacant exempt/i.test(u) || /^Z/.test(c)) return null;
+  if (/^electric|railroad|pipeline|private street|open space|retention|condo land|nominal value vacant|vacant exempt/i.test(u) || /^Z/.test(c)) return null;
   if (/vacant/i.test(u)) {
     if (/^A/.test(c) || size < 1400 || thin || (/^X/.test(c) && size < 3000) || /\b(ROW|R\/W|ESMT|EASEMENT|DETENTION|DRAINAGE|LANDSCAPE|PRIVATE)\b|STREET WIDENING/i.test((a.LEGALDSCR1 || '') + ' ' + (a.LEGALDSCR2 || ''))) return null;
     return {k: 'vacant', t: /^O/.test(c) ? 'Builder\'s empty lot' : /^X/.test(c) ? 'Empty, public or tax-exempt land' : /commercial|industrial/i.test(u) ? 'Empty commercial lot' : 'Vacant lot'};
@@ -468,31 +465,23 @@ const shape = r => {                                // area against perimeter: a
   for (const q of r) for (let i = 1; i < q.length; i++) p += Math.hypot((q[i][0] - q[i - 1][0]) * kx, (q[i][1] - q[i - 1][1]) * ky);
   return 4 * Math.PI * area(r) / 10.7639 / (p * p || 1);
 };
-const gap = (a, b) => Math.min(...a.flat().map(p => metresTo(p[1], p[0], b)), ...b.flat().map(p => metresTo(p[1], p[0], a)));
 async function loadLots(h) {
   await h.ready;
   const j = await retry(() => getJson(BUILDING + '?' + enc({where: "STATECLASS <> 'A1' OR STATECLASS IS NULL" + [0, 1, 2, 3, 4].map(i => " OR YEAR_BUILT LIKE '%" + (NEW_FROM + i) + "%'").join(''), geometry: h.lon + ',' + h.lat, geometryType: 'esriGeometryPoint', inSR: 4326, distance: NEAR, units: 'esriSRUnit_Meter', spatialRel: 'esriSpatialRelIntersects',
-    outFields: 'PARCEL_ID,PROP_NAME,ADDRESS,STATECLASS,LANDUSE_DS,BLDG_STYDS,YEAR_BUILT,TOT_LANDAR,LEGALDSCR1,LEGALDSCR2,TAX_YEAR', returnGeometry: true, outSR: 4326, geometryPrecision: 6, f: 'json'}), 25000));
+    outFields: 'PARCEL_ID,PROP_NAME,ADDRESS,STATECLASS,LANDUSE_DS,BLDG_STYDS,YEAR_BUILT,TOT_LANDAR,LEGALDSCR1,LEGALDSCR2', returnGeometry: true, outSR: 4326, geometryPrecision: 6, f: 'json'}), 25000));
   if (!j.features) throw new Error('no answer');
-  const out = [], seen = new Set(), home = h.lot, id = h.facts && h.facts.HCAD_NUM;
+  const out = [], seen = new Set(), id = h.facts && h.facts.HCAD_NUM;
   for (const f of j.features) {
     const g = f.geometry && f.geometry.rings; if (!g || !g[0] || f.attributes.PARCEL_ID === id) continue;
     const at = g[0][0].join() + g[0].length, k = lotKind(f.attributes, shape(g) < .15);
     if (!k || seen.has(at + k.k)) continue; seen.add(at + k.k);
-    const m = home ? gap(g, home) : metresTo(h.lat, h.lon, g);
-    out.push({...k, m, rings: g, addr: (f.attributes.ADDRESS || '').trim()});
+    out.push({...k, rings: g, addr: (f.attributes.ADDRESS || '').trim()});
   }
-  // the sentence under the map
-  const beside = home ? [...new Set(out.filter(l => l.t && l.m < 2).map(l => l.t.charAt(0).toLowerCase() + l.t.slice(1)))] : [], count = (k, one) => { const n = out.filter(l => l.k === k && l.m <= 152.4).length; return n ? n + ' ' + one + (n === 1 ? '' : 's') : ''; }, tally = [count('fresh', 'new house'), count('vacant', 'vacant lot')].filter(Boolean).join(' and '), parts = [];
-  if (home) parts.push(beside.length ? 'Next to this lot: ' + beside.join(', ') + '.' : 'No vacant lots, new houses, businesses or apartments next to this lot.');
-  if (tally) parts.push(tally + ' within 500 ft.');
-  const near = {}; for (const l of out) if (l.line && l.m <= 152.4 && !(near[l.line] <= l.m)) near[l.line] = l.m;
-  for (const [t, m] of Object.entries(near)) parts.push(t + (m < 2 && home ? ' next to this lot.' : ' about ' + Math.max(10, Math.round(m * 3.281 / 10) * 10) + ' ft away.'));
-  return {lots: out.filter(l => l.k), text: parts.join(' '), warn: beside.some(t => t !== 'new house') || Object.values(near).some(m => m < 31), year: (j.features[0] || {attributes: {}}).attributes.TAX_YEAR};
+  return out;
 }
 function lotsLayer(d) {
   const g = L.layerGroup(), draw = L.canvas({padding: .3});
-  for (const l of [...d.lots].sort((a, b) => area(b.rings) - area(a.rings))) {
+  for (const l of [...d].sort((a, b) => area(b.rings) - area(a.rings))) {
     const box = el('div', 'lot'), num = /^[1-9]\d* /.test(l.addr), street = l.addr.replace(/( (?:ST|DR|LN|RD|AVE|BLVD|CT|PL|WAY|PKWY|FWY|TRL|CIR|SQ|TER)) \S+$/i, '$1').toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase());
     box.append(el('b', '', l.name || l.t)); if (l.name) box.append(el('div', '', l.t)); if (num) box.append(el('div', '', street)); if (l.built) box.append(el('div', '', 'Built ' + l.built));
     const p = L.polygon(l.rings.map(flip), {renderer: draw, color: '#222', weight: 1, fillColor: LOT[l.k][1], fillOpacity: .72}), c = p.getBounds().getCenter(), a = el('a', '', 'Open in Maps');
@@ -524,7 +513,7 @@ async function showLayer(v) {
       if (!h.lots) { $('#note').textContent = 'Loading nearby lots…'; $('#legend').replaceChildren(); floodLine(); }
       h.lots = h.lots || await loadLots(h); if (view !== v || current !== h) return;
       $('#note').textContent = ''; overlay = lotsLayer(h.lots); Object.values(LOT).forEach(([t, c]) => key(c, t));
-      leg.push(el('span', '', 'Tap a lot for details. Covers a quarter mile' + (h.lots.year ? ', from ' + h.lots.year + ' records' : '') + '.'));
+      leg.push(el('span', '', 'Tap for details.'));
     } catch { if (view === v && current === h) $('#note').textContent = 'The lot records didn\'t load. Tap Next door to try again.'; return; }
   } else {
     const kind = $('#kind').value;

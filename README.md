@@ -48,8 +48,8 @@ javascript:void(window.open('https://sarcastaballin.github.io/house-check/#q='+e
 - Superfund: EPA National Priorities List. State cleanup sites are not included.
 - Property record: Harris Central Appraisal District. Year built, remodel year, living area and the previous year's value come from the City of Houston's copy of its records. The owner's name is shown as the county lists it and is not stored. Mailing addresses are never shown.
 - Next door: the City of Houston's copy of the appraisal records, which can be a year or
-  more old. New means built in the last four years. Private streets, retention land and
-  thin strips are left out. "Builder's empty lot" is land held as homebuilder inventory.
+  more old. New means built in the last four years. Private streets, retention land,
+  utility land and thin strips are left out. Covers a quarter mile in Harris County. "Builder's empty lot" is land held as homebuilder inventory.
 - Drive times: OSRM on OpenStreetMap roads, without traffic. Address lookup: Esri.
 - Addresses go to those services from the browser. Saved houses and places stay on
   the device.
