@@ -88,8 +88,10 @@ async function getLot(h) {
   const f = j.features && j.features[0], g = f && f.geometry;
   if (!g || !g.rings) return null;
   const {owner_name_1: owner, ...facts} = f.attributes;
-  // The owner's name is only used to tell a company from a person. It is never shown or kept.
-  facts.company = /\b(LLC|L L C|INC|LP|LLP|LTD|CORP|COMPANY|CO|HOMES|BUILDERS|PROPERTIES|INVESTMENTS?|HOLDINGS|PARTNERS|BANK|VENTURES|CAPITAL|GROUP|REALTY|FUND)\b/i.test(owner || '');
+  // The owner's name is only used to sort it into a type. It is never shown or kept.
+  facts.owner = !(owner || '').trim() || /CURRENT OWNER/i.test(owner) ? 'Not listed'
+    : /\b(TRUST|TRUSTEES?|TRS?|TRST|LIVING TR|REVOCABLE)\b/i.test(owner) ? 'Trust'
+    : /\b(LLC|L L C|INC|LP|LLP|LTD|CORP|COMPANY|CO|HOMES|BUILDERS|PROPERTIES|INVESTMENTS?|HOLDINGS|PARTNERS|BANK|VENTURES|CAPITAL|GROUP|REALTY|FUND)\b/i.test(owner) ? 'Company' : 'Person';
   facts.sqft = area(g.rings);
   return {rings: g.rings, facts};
 }
@@ -283,7 +285,6 @@ async function crimeFor(h) {
   }
   const w = await loadWhere().catch(() => null), box = w && whereBox(d, w, h, c);
   kids.push(box || small('The breakdown by place and street isn\'t available right now.'));
-  kids.push(small('Typical is the middle Houston block, counted the same way. Shops, offices and nightlife raise these counts.'));
   if (!h.cityKnown) kids.push(small('Couldn\'t confirm the city limits. Outside Houston these counts are too low.'));
   card('crime', ...kids);
   return out;
@@ -319,7 +320,7 @@ async function sinkFor(h) {
   if (!s) return card('sink', big('No station nearby'), el('p', '', 'The nearest GPS station is more than about 15 miles away.'));
   const inch = s.r / 2.54, l = s.r < .5 ? ['Little or none', 'ok'] : s.r < 1 ? ['Some sinking', 'warn'] : ['Sinking fast', 'bad'];
   card('sink', big(l[0], 'tag ' + l[1]), el('p', '', s.r <= .05 ? 'No measurable sinking, on average from 2021 to 2025.' : (inch < .1 ? 'Less than 0.1' : 'About ' + inch.toFixed(1)) + ' inches a year, on average from 2021 to 2025.'),
-    small('Measured at the nearest GPS station, ' + (s.m / 1609.34).toFixed(1) + ' miles away, not at the house.'));
+    small('Nearest GPS station: ' + (s.m / 1609.34).toFixed(1) + ' miles away.'));
 }
 
 // ---------- property record
@@ -332,11 +333,11 @@ function factsFor(h) {
   if (f.land_value) row('Land / building', money(f.land_value) + ' / ' + money(f.bld_value || 0));
   if (f.sqft) row('Lot size', fmt(Math.round(f.sqft / 10) * 10) + ' sq ft');
   if (f.new_owner_date) row('Current owner since', new Date(f.new_owner_date).toLocaleDateString('en-US', {month: 'short', year: 'numeric', timeZone: 'UTC'}));
-  row('Owner type', f.company ? 'Looks like a company' : 'Looks like a person or trust');
+  row('Owner type', f.owner);
   row('Account number', f.HCAD_NUM);
   const p = el('p'); p.append(link); const kids = [t];
   if (f.new_owner_date && Date.now() - f.new_owner_date < 550 * 864e5) kids.push(el('p', 'warn', 'It changed hands recently. Ask what was renovated and whether permits were pulled.'));
-  kids.push(p, small('The tax value isn\'t a sale price. Texas doesn\'t make sale prices public.'));
+  kids.push(p);
   card('facts', ...kids);
 }
 
@@ -360,7 +361,7 @@ async function driveFor(h) {
     const x = el('button', 'link', 'Remove'); x.type = 'button'; x.setAttribute('aria-label', 'Remove ' + p.name); x.onclick = () => { setPlaces(places().filter(q => q.addr !== p.addr)); driveFor(h); };
     d.append(g, ' · ', x); r.append(n, d); t.append(r);
   });
-  list.replaceChildren(t, small('Times are with empty roads. Rush hour can take much longer, so check Live traffic.'));
+  list.replaceChildren(t, small('Times are with empty roads.'));
 }
 $('#addplace').onsubmit = async e => {
   e.preventDefault(); const n = $('#pname').value.trim(), q = $('#paddr').value.trim(), m = $('#pmsg'); if (!q) return;
@@ -432,6 +433,12 @@ function crimeLayer(d, kind) {                      // each square shaded by the
   g.on('add', () => { paint(); map.on('moveend', paint); }); g.on('remove', () => map.off('moveend', paint));
   return g;
 }
+let nowDay;
+function nowDate() {                                // when the county last changed its copy
+  nowDay = nowDay || getJson(COUNTY.replace('/query', '?f=json')).then(j => new Date(j.editingInfo.dataLastEditDate).toLocaleDateString('en-US', {month: 'long', year: 'numeric', timeZone: 'UTC'}));
+  nowDay.catch(() => { nowDay = null; });
+  return nowDay;
+}
 async function showLayer(v) {
   view = v; $('#note').textContent = ''; $('#kindbox').hidden = v !== 'crime';
   document.querySelectorAll('#layers button').forEach(b => b.setAttribute('aria-pressed', b.dataset.l === v));
@@ -440,7 +447,7 @@ async function showLayer(v) {
   if (v === 'draft' || v === 'now') {
     overlay = v === 'draft' ? new DraftLayer({minZoom: 11, maxZoom: 19}) : nowLayer();
     (v === 'draft' ? [4, 3, 2, 1] : [4, 3, 2]).forEach(r => key('rgba(' + Z[r].rgb + ',.75)', Z[r].t));
-    if (v === 'now') leg.push(el('span', '', 'FEMA\'s current map, as of February 2026.'));
+    if (v === 'now') { const e = el('span', '', 'FEMA\'s current map.'); leg.push(e); nowDate().then(t => { e.textContent = 'FEMA\'s current map, last updated by the county ' + t + '.'; }).catch(() => {}); }
   } else {
     const kind = $('#kind').value;
     try {

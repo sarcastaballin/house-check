@@ -11,7 +11,7 @@ new draft), reported crime and Superfund sites. Works on a phone or a laptop.
 ## Sources and limits
 
 - Draft flood zones: Harris County Flood Control District, MAAPnext. Not final.
-- Current flood zones: FEMA, from the county's February 2026 copy. Outside Harris
+- Current flood zones: FEMA, from the county's copy, which is dated on the page. Outside Harris
   County the zone is looked up from FEMA directly and not drawn.
 - Crime: Houston Police Department public files, latest 12 complete months, counted
   in squares about 100 m wide. Often months behind. A count is not a risk.
