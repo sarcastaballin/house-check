@@ -483,9 +483,9 @@ async function loadLots(h) {
     out.push({...k, m, rings: g, addr: (f.attributes.ADDRESS || '').trim()});
   }
   // the sentence under the map
-  const beside = home ? [...new Set(out.filter(l => l.t && l.m < 2).map(l => l.t.charAt(0).toLowerCase() + l.t.slice(1)))] : [], fresh = out.filter(l => l.k === 'fresh' && l.m <= 152.4).length, parts = [];
+  const beside = home ? [...new Set(out.filter(l => l.t && l.m < 2).map(l => l.t.charAt(0).toLowerCase() + l.t.slice(1)))] : [], count = (k, one) => { const n = out.filter(l => l.k === k && l.m <= 152.4).length; return n ? n + ' ' + one + (n === 1 ? '' : 's') : ''; }, tally = [count('fresh', 'new house'), count('vacant', 'vacant lot')].filter(Boolean).join(' and '), parts = [];
   if (home) parts.push(beside.length ? 'Next to this lot: ' + beside.join(', ') + '.' : 'No vacant lots, new houses, businesses or apartments next to this lot.');
-  if (fresh) parts.push(fresh + ' new ' + (fresh === 1 ? 'house' : 'houses') + ' within 500 ft.');
+  if (tally) parts.push(tally + ' within 500 ft.');
   const near = {}; for (const l of out) if (l.line && l.m <= 152.4 && !(near[l.line] <= l.m)) near[l.line] = l.m;
   for (const [t, m] of Object.entries(near)) parts.push(t + (m < 2 && home ? ' next to this lot.' : ' about ' + Math.max(10, Math.round(m * 3.281 / 10) * 10) + ' ft away.'));
   return {lots: out.filter(l => l.k), text: parts.join(' '), warn: beside.some(t => t !== 'new house') || Object.values(near).some(m => m < 31), year: (j.features[0] || {attributes: {}}).attributes.TAX_YEAR};
