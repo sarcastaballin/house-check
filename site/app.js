@@ -321,8 +321,8 @@ async function harveyFor(h) {
   const mine = h.facts && rows.find(r => r[0] === h.facts.HCAD_NUM), near = rows.filter(r => r !== mine && apart(h.lat, h.lon, r[3], r[4]) <= 152.4).length;
   const kids = [];
   if (mine) kids.push(big('Estimated: ' + HARVEY[mine[1]][0].toLowerCase(), 'tag ' + HARVEY[mine[1]][1]), el('p', '', mine[2] >= .1 ? 'About ' + mine[2] + ' ft of water in the building.' : 'Little or no water inside the building.'));
-  else kids.push(big(h.facts ? 'House not on FEMA\'s estimate' : 'Couldn\'t match this lot', 'tag plain'));
-  kids.push(el('p', near ? 'warn' : '', near ? fmt(near) + (near === 1 ? ' other property' : ' other properties') + ' within 500 ft ' + (near === 1 ? 'is' : 'are') + ' on it.' : 'No other properties within 500 ft are on it.'));
+  else kids.push(big(h.facts ? 'House not on the damage list' : 'Couldn\'t match this lot', 'tag plain'));
+  kids.push(el('p', near ? 'warn' : '', near ? fmt(near) + (near === 1 ? ' other property' : ' other properties') + ' within 500 ft ' + (near === 1 ? 'is' : 'are') + ' on FEMA\'s damage estimate.' : 'No other properties within 500 ft are on FEMA\'s damage estimate.'));
   kids.push(small('An early computer estimate from September 2017, not an inspection. It misses many homes that flooded, so ask the seller: Texas\'s disclosure form asks about past flood claims.'));
   card('harvey', ...kids);
 }
