@@ -85,16 +85,15 @@ function metresTo(lat, lon, rings) {          // to the nearest edge, 0 if insid
   return best;
 }
 async function getLot(h) {
-  const j = await getJson(PARCEL + '?' + enc({geometry: h.lon + ',' + h.lat, geometryType: 'esriGeometryPoint', inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: 'HCAD_NUM,tax_year,total_appraised_val,land_value,bld_value,new_owner_date,state_class,land_sqft,owner_name_1,mail_addr_1,mail_addr_2,site_str_num,site_str_name', returnGeometry: true, outSR: 4326, f: 'json'}), 10000);
+  const j = await getJson(PARCEL + '?' + enc({geometry: h.lon + ',' + h.lat, geometryType: 'esriGeometryPoint', inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: 'HCAD_NUM,tax_year,total_appraised_val,land_value,bld_value,new_owner_date,state_class,land_sqft,owner_name_1,owner_name_2,owner_name_3,mail_addr_1,mail_addr_2,site_str_num,site_str_name', returnGeometry: true, outSR: 4326, f: 'json'}), 10000);
   const f = j.features && j.features[0], g = f && f.geometry;
   if (!g || !g.rings) return null;
-  const {owner_name_1: owner, mail_addr_1: m1, mail_addr_2: m2, site_str_num: num, site_str_name: street, ...facts} = f.attributes;
-  // The owner's name and mailing address are only used to work out the two labels below. They are never shown or kept.
+  const {owner_name_1: o1, owner_name_2: o2, owner_name_3: o3, mail_addr_1: m1, mail_addr_2: m2, site_str_num: num, site_str_name: street, ...facts} = f.attributes;
+  // The mailing address is only used to work out the label below. It is never shown or kept.
   const mail = [m1, m2].map(m => (m || '').trim().toUpperCase()).filter(Boolean), site = (street || '').trim().toUpperCase();
   if (mail.length && num && site) facts.mail = mail.some(m => m.startsWith(num + ' ') && m.includes(site)) ? 'This house' : 'Somewhere else';
-  facts.owner = !(owner || '').trim() || /CURRENT OWNER/i.test(owner) ? 'Not listed'
-    : /\b(TRUST|TRUSTEES?|TRS?|TRST|LIVING TR|REVOCABLE)\b/i.test(owner) ? 'Trust'
-    : /\b(LLC|L L C|INC|LP|LLP|LTD|CORP|COMPANY|CO|HOMES|BUILDERS|PROPERTIES|INVESTMENTS?|HOLDINGS|PARTNERS|BANK|VENTURES|CAPITAL|GROUP|REALTY|FUND)\b/i.test(owner) ? 'Company' : 'Person';
+  const names = [o1, o2, o3].map(n => (n || '').trim()).filter(Boolean);
+  facts.owner = !names.length || /^CURRENT OWNER$/i.test(names[0]) ? 'Not listed' : names.join(', ');
   facts.sqft = facts.land_sqft || area(g.rings);
   return {rings: g.rings, facts};
 }
@@ -336,7 +335,7 @@ function factsFor(h) {
   if (b && b.APP_VALUE && b.TAX_YEAR < f.tax_year) row('Value in ' + b.TAX_YEAR, money(b.APP_VALUE));
   if (f.land_value) row('Land / building', money(f.land_value) + ' / ' + money(f.bld_value || 0));
   if (f.new_owner_date) row('Current owner since', new Date(f.new_owner_date).toLocaleDateString('en-US', {month: 'short', year: 'numeric', timeZone: 'UTC'}));
-  row('Owner type', f.owner);
+  row('Owner', f.owner);
   if (f.mail) row('Owner\'s mail goes to', f.mail);
   row('Account number', f.HCAD_NUM);
   const p = el('p'); p.append(link); const kids = [t];
