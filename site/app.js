@@ -173,17 +173,6 @@ async function nowFor(h) {
   if (!r) throw new Error('outside the mapped area');
   return r;
 }
-function floodLine() {                              // one line under the flood map about this house
-  const p = $('#floodline'), on = view === 'draft' || view === 'now', r = on && current && current.flood && current.flood[view];
-  p.className = ''; p.textContent = '';
-  if (!r) return;
-  if (r === 'fail') { p.textContent = 'Couldn\'t check this house against the map. Press Check to try again.'; return; }
-  const zone = n => Z[n].t.toLowerCase();             // short on purpose: the map shows the rest
-  p.className = r.lot >= 3 ? 'bad' : r.lot ? 'warn' : '';
-  p.textContent = r.house ? 'House: ' + zone(r.house) + (r.lot > r.house ? '. Part of lot: ' + zone(r.lot) : '')
-    : r.lot ? 'Part of lot: ' + zone(r.lot) : 'Not in a flood zone on this map';
-}
-
 // ---------- crime
 const TYPES = ['assault', 'robbery', 'murder_sexual', 'breakin', 'cartheft', 'burglary', 'othertheft'], W = 11;
 const PICK = {violent: [0, 1, 2], property: [3, 4, 5, 6]}; TYPES.forEach((t, i) => { PICK[t] = [i]; });
@@ -510,7 +499,7 @@ async function showLayer(v) {
     const h = current;
     if (!/Harris/.test(h.county)) $('#note').textContent = 'Only Harris County is covered.';
     else try {
-      if (!h.lots) { $('#note').textContent = 'Loading nearby lots…'; $('#legend').replaceChildren(); floodLine(); }
+      if (!h.lots) { $('#note').textContent = 'Loading nearby lots…'; $('#legend').replaceChildren(); }
       h.lots = h.lots || await loadLots(h); if (view !== v || current !== h) return;
       $('#note').textContent = ''; overlay = lotsLayer(h.lots); Object.values(LOT).forEach(([t, c]) => key(c, t));
       leg.push(el('span', '', 'Tap for details.'));
@@ -520,10 +509,10 @@ async function showLayer(v) {
     try {
       const d = await loadCrime(); if (view !== v || $('#kind').value !== kind) return;
       overlay = crimeLayer(d, kind); ['Low', 'Below typical', 'Above typical', 'High', 'Very high'].forEach((t, i) => key(RAMP[i], t));
-      leg.push(el('span', '', NAME[kind] + ' within half a mile of each square, compared with the rest of Houston. ' + span(d) + '.'));
+      leg.push(el('span', '', span(d)));
     } catch { $('#note').textContent = 'Crime data isn\'t available right now.'; }
   }
-  $('#legend').replaceChildren(...leg); floodLine();
+  $('#legend').replaceChildren(...leg);
   if (overlay) overlay.addTo(map);
 }
 function drawMap(h) {
@@ -585,15 +574,15 @@ async function check(raw) {
   done();
   h.cityKnown = place.status === 'fulfilled'; h.city = h.cityKnown && place.value.features.length ? place.value.features[0].attributes.BASENAME : '';
   if (h.lot) L.polygon(h.lot.map(flip), {color: '#000', weight: 3, fill: false, interactive: false}).addTo(houseLayer);
-  h.flood = {}; const sum = {}, fail = id => () => { if (me === turn) card(id, big('No answer'), el('p', '', 'The source didn\'t respond, so this is unknown, not clear. Press Check to retry.')); };
+  const sum = {}, fail = id => () => { if (me === turn) card(id, big('No answer'), el('p', '', 'The source didn\'t respond, so this is unknown, not clear. Press Check to retry.')); };
   factsFor(h);
   sinkFor(h).catch(fail('sink'));
   const live = f => r => { if (me === turn) f(r); };
   if (h.facts) getBuilding(h.facts.HCAD_NUM).then(b => { h.facts.building = b; }, () => { h.facts.building = 'fail'; }).then(live(() => factsFor(h)));
   await Promise.all([
-    /Harris/.test(h.county) ? draftFor(h).then(live(r => { sum.draft = Z[r.lot].t; h.flood.draft = r; floodLine(); })).catch(live(() => { h.flood.draft = 'fail'; floodLine(); }))
+    /Harris/.test(h.county) ? draftFor(h).then(live(r => { sum.draft = Z[r.lot].t; })).catch(() => {})
       : (sum.draft = 'Harris only'),
-    nowFor(h).then(live(r => { sum.now = Z[r.lot].t; h.flood.now = r; floodLine(); })).catch(live(() => { h.flood.now = 'fail'; floodLine(); })),
+    nowFor(h).then(live(r => { sum.now = Z[r.lot].t; })).catch(() => {}),
     crimeFor(h).then(live(r => { sum.v = r.v; sum.p = r.p; })).catch(live(() => card('crime', big('No answer'), el('p', '', 'Crime data isn\'t available right now. Use the CommunityCrimeMap link below.')))),
     superFor(h).then(live(r => { sum.sf = r; for (const f of h.sites) if (f.geometry && f.geometry.rings) L.polygon(f.geometry.rings.map(flip), {color: '#7a3b00', weight: 2, fillOpacity: .25}).bindTooltip('Superfund: ' + f.attributes.SITE_NAME).addTo(siteLayer); })).catch(fail('super'))
   ]);
