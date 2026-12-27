@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <title>House Check</title>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
 <header>
@@ -65,7 +65,8 @@
     <ol>
       <li>Open the Shortcuts app, tap +, and name the shortcut <b>Check this house</b>.</li>
       <li>Open its details (ⓘ) and turn on <b>Show in Share Sheet</b>. Set it to receive URLs and Text.</li>
-      <li>Add the action <b>URL Encode</b> with Shortcut Input.</li>
+      <li>Add the action <b>Expand URL</b> with Shortcut Input. HAR's app shares short links, and this opens them up.</li>
+      <li>Add the action <b>URL Encode</b> with Expanded URL.</li>
       <li>Add the action <b>Open URLs</b> with this address, followed by the URL Encoded Text:<br><code id="base"></code></li>
     </ol>
     <p>Then in HAR, tap Share and choose Check this house.</p>
@@ -75,6 +76,6 @@
 </main>
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/LercDecode.js"></script>
-<script src="app.js?v=12"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>

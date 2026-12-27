@@ -46,7 +46,7 @@ function readInput(s) {
   const m = s.match(/https?:\/\/[^\s]+/i);
   if (!m) return s;
   let u; try { u = new URL(m[0]); } catch { return ''; }
-  if (!/(^|\.)har\.com$/i.test(u.hostname)) return '';
+  if (!/(^|\.)(har\.com|hartech\.io)$/i.test(u.hostname)) return '';
   const part = u.pathname.split('/').map(p => { try { return decodeURIComponent(p); } catch { return p; } })
     .find(p => /^\d+[a-z]?-.*[a-z]/i.test(p));
   if (part) return part.replace(/-/g, ' ');
@@ -502,7 +502,9 @@ function say(t, err) { $('#msg').textContent = t; $('#msg').className = err ? 'e
 async function check(raw) {
   const me = ++turn, text = readInput(raw);
   $('#report').hidden = true; current = null;
-  if (!text) return say('That link doesn\'t contain an address. Paste the street address instead.', true);
+  if (!text) return say(!raw.trim() ? 'No address came through. Paste the street address or HAR link.'
+    : /hartech\.io/i.test(raw) ? 'That\'s a short HAR link, which doesn\'t contain the address. Add the Expand URL step to your shortcut (see the setup steps below), or paste the street address.'
+    : 'That link doesn\'t contain an address. Paste the street address instead.', true);
   $('#q').value = text; say('Finding the address…');
   let h; try { h = await geocode(text); } catch { if (me === turn) say('The address lookup didn\'t answer. Try again in a minute.', true); return; }
   if (me !== turn) return;
