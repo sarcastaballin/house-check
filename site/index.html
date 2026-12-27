@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <title>House Check</title>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=2">
+<link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <header>
@@ -29,17 +29,18 @@
       <div id="cards">
         <article id="c-draft"><h3>Flood, draft new map</h3><div class="body"></div></article>
         <article id="c-now"><h3>Flood, map in force today</h3><div class="body"></div></article>
-        <article id="c-crime"><h3>Crime within about half a mile</h3><div class="body"></div></article>
+        <article id="c-crime"><h3>Crime reported within half a mile</h3><div class="body"></div></article>
         <article id="c-super"><h3>Superfund sites</h3><div class="body"></div></article>
       </div>
       <div class="mapwrap">
         <div id="layers" role="group" aria-label="Map overlay">
           <button type="button" data-l="draft" aria-pressed="true">Draft flood</button>
           <button type="button" data-l="now" aria-pressed="false">Today's flood</button>
-          <button type="button" data-l="v" aria-pressed="false">Violent</button>
-          <button type="button" data-l="p" aria-pressed="false">Property</button>
+          <button type="button" data-l="crime" aria-pressed="false">Crime</button>
         </div>
+        <div id="kindbox" hidden><label for="kind">Show on map</label><select id="kind"><option value="violent">All violent crime</option><option value="property">All property crime</option><option value="assault">Serious assault</option><option value="robbery">Robbery</option><option value="burglary">Burglary</option><option value="breakin">Car break-ins</option><option value="cartheft">Stolen cars</option></select></div>
         <div id="map"></div>
+        <p id="note" role="status"></p>
         <div id="legend"></div>
       </div>
     </div>
@@ -67,8 +68,10 @@
     <summary>Where the answers come from, and their limits</summary>
     <ul>
       <li><b>Draft flood:</b> Harris County Flood Control District's MAAPnext draft zones. Drafts can change and don't set insurance rules. Harris County only.</li>
-      <li><b>Flood today:</b> FEMA's National Flood Hazard Layer. If FEMA doesn't answer, the county's February 2026 copy is used and the card says so.</li>
-      <li><b>Crime:</b> offenses reported to Houston police, grouped into squares about 100 m wide. HPD posts months late. A count is not a risk: shops, offices and nightlife raise it. Violent means murder, rape, robbery and aggravated assault.</li>
+      <li><b>Flood today:</b> the card asks FEMA first and uses the county's February 2026 copy if FEMA doesn't answer. The map always draws the county copy, so it covers Harris County only.</li>
+      <li><b>Violent crime:</b> murder, sexual assault, robbery (taking something by force or threat), and serious assault (with a weapon or causing serious injury). Simple assaults and threats are not counted.</li>
+      <li><b>Property crime:</b> burglary (breaking into a building), stolen cars, break-ins to cars, other theft such as shoplifting and packages, and arson.</li>
+      <li><b>Crime dates and storage:</b> the latest 12 full months Houston police have posted, which can be several months old. A job on GitHub downloads their public file twice a month, counts offenses in squares about 100 m wide, and publishes <a href="data/crime.json">one small file</a> beside this page. It holds counts only, no addresses. A count is not a risk.</li>
       <li><b>City crime rates outside Houston:</b> FBI figures for 2023–2025, compiled by the <a href="https://github.com/etrnalb/houston-crime-map">houston-crime-map</a> project (MIT license).</li>
       <li><b>Superfund:</b> EPA's federal National Priorities List. State cleanup sites are not included.</li>
       <li><b>Privacy:</b> your address goes to the lookup services (Esri, Harris County, FEMA, EPA, Census) and the map tile provider sees the area you view. It isn't sent to GitHub.</li>
@@ -78,6 +81,6 @@
 </main>
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/LercDecode.js"></script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

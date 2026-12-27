@@ -1,7 +1,7 @@
 """Turn HPD's public offense files into one small file for the page.
 
 Output holds only counts per ~100 m map square for the latest 12 complete
-months. No incident, address or date of any single offense is kept.
+months, plus violent and property totals for the year before. No incident, address or date of any single offense is kept.
 """
 import csv, datetime as dt, io, json, re, statistics, sys, urllib.request
 from collections import Counter, defaultdict
@@ -11,8 +11,12 @@ URL = ("https://www.houstontx.gov/sites/default/files/migrated/police/cs/xls/"
 CELL = 0.001                      # degrees, roughly 100 m
 LAT0, LON0 = 29.4, -95.9          # south-west corner of the grid
 LAT1, LON1 = 30.3, -94.9
-VIOLENT = {"09A", "11A", "11B", "11C", "120", "13A"}   # FBI definition
-PROPERTY = {"220", "240", "200"}  # burglary, vehicle theft, arson; plus all 23x theft
+# Groups follow the FBI's violent and property crime definitions. Murder and
+# sexual assault are kept as one group so a square can't point to a victim.
+TYPES = ["assault", "robbery", "murder_sexual", "breakin", "cartheft", "burglary", "othertheft"]
+VIOLENT_N = 3                     # the first three are violent, the rest property
+CODE = {"13A": 0, "120": 1, "09A": 2, "11A": 2, "11B": 2, "11C": 2,
+        "23F": 3, "240": 4, "220": 5, "200": 6}
 HALF_MILE = 804.67
 M_LAT, M_LON = 110850.0, 96500.0  # metres per degree near Houston
 
@@ -38,6 +42,10 @@ def day(s):
         except ValueError:
             pass
     return None
+
+
+def group(code):
+    return CODE.get(code, 6 if code.startswith("23") else None)
 
 
 def rows(text):
@@ -79,47 +87,54 @@ def build(data):
     ey, em = last_complete_month(per_month)
     end = dt.date(ey + em // 12, em % 12 + 1, 1)          # first day after window
     start = dt.date(end.year - 1, end.month, 1)
-    cells, placed, total = defaultdict(lambda: [0, 0, 0]), 0, 0
+    before = dt.date(end.year - 2, end.month, 1)
+    # per square: seven types, then last year's violent and property totals, then anything else
+    cells, placed, total = defaultdict(lambda: [0] * 10), 0, 0
     for d, k, n, x, y in data:
-        if not start <= d < end:
+        if not before <= d < end:
             continue
-        total += n
-        if x is None or not (LON0 < x < LON1 and LAT0 < y < LAT1):
+        now, ok = d >= start, x is not None and LON0 < x < LON1 and LAT0 < y < LAT1
+        total += n * now
+        placed += n * (now and ok)
+        if not ok:
             continue
-        placed += n
-        c = cells[int((x - LON0) / CELL), int((y - LAT0) / CELL)]
-        if k in VIOLENT:
-            c[0] += n
-        elif k in PROPERTY or k.startswith("23"):
-            c[1] += n
-            if k == "23F":
-                c[2] += n
+        c, g = cells[int((x - LON0) / CELL), int((y - LAT0) / CELL)], group(k)
+        if g is None:
+            c[9] += n * now
+        elif now:
+            c[g] += n
+        else:
+            c[7 if g < VIOLENT_N else 8] += n
     if total < 100000 or placed < 0.8 * total:
         raise SystemExit(f"Data looks wrong: {total} offenses, {placed} with a location")
     ry, rx = int(HALF_MILE / M_LAT / CELL) + 1, int(HALF_MILE / M_LON / CELL) + 1
     near = [(i, j) for i in range(-rx, rx + 1) for j in range(-ry, ry + 1)
             if (i * CELL * M_LON) ** 2 + (j * CELL * M_LAT) ** 2 <= HALF_MILE ** 2]
-    plain = dict(cells)
-    sv, sp = [], []
-    for i, j in plain:
-        v = p = 0
+    plain, sums = dict(cells), [[] for _ in range(9)]
+    for (i, j), own in plain.items():
+        if not any(own[:7]) and not own[9]:
+            continue                                  # nothing here in the latest year
+        t = [0] * 7
         for a, b in near:
             c = plain.get((i + a, j + b))
             if c:
-                v += c[0]
-                p += c[1]
-        sv.append(v)
-        sp.append(p)
-    q = lambda s: [sorted(s)[min(len(s) - 1, k * len(s) // 100)] for k in range(101)]
-    flat = [z for (i, j), c in sorted(plain.items()) if any(c) for z in (i, j, *c)]
-    return {"start": start.isoformat(), "end": (end - dt.timedelta(1)).isoformat(),
+                for k in range(7):
+                    t[k] += c[k]
+        for k, v in enumerate([sum(t[:VIOLENT_N]), sum(t[VIOLENT_N:]), *t]):
+            sums[k].append(v)
+    q = {}
+    for name, v in zip(["violent", "property", *TYPES], sums):
+        v.sort()
+        q[name] = [v[min(len(v) - 1, k * len(v) // 100)] for k in range(101)]
+    flat = [z for (i, j), c in sorted(plain.items()) if any(c[:9]) for z in (i, j, *c[:9])]
+    return {"v": 3, "start": start.isoformat(), "end": (end - dt.timedelta(1)).isoformat(),
             "built": dt.date.today().isoformat(), "cell": CELL, "lat0": LAT0, "lon0": LON0,
-            "total": total, "placed": placed, "q": {"v": q(sv), "p": q(sp)}, "cells": flat}
+            "total": total, "placed": placed, "q": q, "cells": flat}
 
 
 def main(out):
     data, this = [], dt.date.today().year
-    for y in (this, this - 1, this - 2):
+    for y in (this, this - 1, this - 2, this - 3):
         req = urllib.request.Request(URL.format(y), headers={"User-Agent": "house-check"})
         try:
             with urllib.request.urlopen(req, timeout=300) as r:
@@ -135,7 +150,7 @@ def main(out):
     result = build(data)
     with open(out, "w") as f:
         json.dump(result, f, separators=(",", ":"))
-    print({k: result[k] for k in ("start", "end", "total", "placed")}, len(result["cells"]) // 5, "squares")
+    print({k: result[k] for k in ("start", "end", "total", "placed")}, len(result["cells"]) // 11, "squares")
 
 
 if __name__ == "__main__":

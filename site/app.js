@@ -11,10 +11,10 @@ const GEO = 'https://geocode.arcgis.com/arcgis/rest/services/World/GeocodeServer
 
 // Zones, worst first by rank
 const Z = {
-  4: {t: 'Floodway', d: 'The channel itself in a flood: deep, fast water.', c: 'bad', rgb: [122, 1, 119]},
-  3: {t: '100-year floodplain', d: 'At least a 1% chance of flooding every year.', c: 'bad', rgb: [33, 102, 172]},
-  2: {t: '500-year floodplain', d: 'A 0.2% to 1% chance of flooding every year.', c: 'warn', rgb: [103, 169, 207]},
-  1: {t: 'Community flooding area', d: 'The draft\'s category for street and neighborhood flooding.', c: 'warn', rgb: [230, 159, 0]},
+  4: {t: 'Floodway', d: 'The channel itself in a flood: deep, fast water.', c: 'bad', rgb: [106, 27, 154]},
+  3: {t: '100-year floodplain', d: 'At least a 1% chance of flooding every year.', c: 'bad', rgb: [13, 71, 200]},
+  2: {t: '500-year floodplain', d: 'A 0.2% to 1% chance of flooding every year.', c: 'warn', rgb: [0, 172, 193]},
+  1: {t: 'Community flooding area', d: 'The draft\'s category for street and neighborhood flooding.', c: 'warn', rgb: [245, 124, 0]},
   0: {t: 'Not in a mapped flood zone', d: 'It can still flood; mapped zones miss a lot of street flooding.', c: 'ok'}
 };
 const DRAFT_RANK = {2: 4, 1: 3, 3: 2, 4: 1};   // service's cell value -> rank
@@ -166,7 +166,7 @@ async function nowFor(h) {
   return {...r, src: 'county'};
 }
 function showFlood(id, r, foot) {
-  const w = Z[r.house], kids = [big(w.t, w.c), el('p', '', w.d)];
+  const w = Z[r.house], kids = [big(w.t, 'tag ' + w.c), el('p', '', w.d)];
   if (r.lot > r.house) kids.push(el('p', Z[r.lot].c, 'Part of the lot is in the ' + Z[r.lot].t.toLowerCase() + (r.share ? ' (about ' + Math.max(1, Math.round(r.share * 100)) + '% of it).' : '.')));
   if (r.near != null) kids.push(el('p', 'warn', 'The draft 100-year floodplain comes within about ' + fmt(Math.max(10, Math.round(r.near * 3.281 / 10) * 10)) + ' ft of the house. Check whether nearby streets flood.'));
   if (foot) kids.push(small(foot));
@@ -174,29 +174,35 @@ function showFlood(id, r, foot) {
 }
 
 // ---------- crime
+const TYPES = ['assault', 'robbery', 'murder_sexual', 'breakin', 'cartheft', 'burglary', 'othertheft'], W = 11;
+const PICK = {violent: [0, 1, 2], property: [3, 4, 5, 6]}; TYPES.forEach((t, i) => { PICK[t] = [i]; });
+const NAME = {violent: 'Violent crime', assault: 'Serious assault', robbery: 'Robbery', murder_sexual: 'Murder or sexual assault',
+  property: 'Property crime', breakin: 'Car break-ins', cartheft: 'Stolen cars', burglary: 'Burglary', othertheft: 'Other theft and arson'};
 let crimeData;
 function loadCrime() {
-  crimeData = crimeData || getJson('data/crime.json', 30000).then(d => {
+  crimeData = crimeData || getJson('data/crime.json?v=3', 30000).then(d => {
+    if (d.v !== 3) throw new Error('old data');
     d.at = new Map();
-    for (let i = 0; i < d.cells.length; i += 5) d.at.set(d.cells[i] * 10000 + d.cells[i + 1], d.cells.slice(i + 2, i + 5));
+    for (let i = 0; i < d.cells.length; i += W) d.at.set(d.cells[i] * 10000 + d.cells[i + 1], d.cells.slice(i + 2, i + W));
     return d;
   });
   crimeData.catch(() => { crimeData = null; });
   return crimeData;
 }
-function crimeNear(d, h) {
-  const HALF = 804.67, my = 110850, mx = 96500, out = [0, 0, 0];
-  const cx = Math.floor((h.lon - d.lon0) / d.cell), cy = Math.floor((h.lat - d.lat0) / d.cell);
-  for (let i = -9; i <= 9; i++) for (let j = -9; j <= 9; j++) {
-    if ((i * d.cell * mx) ** 2 + (j * d.cell * my) ** 2 > HALF * HALF) continue;
-    const c = d.at.get((cx + i) * 10000 + cy + j);
-    if (c) c.forEach((n, k) => { out[k] += n; });
-  }
+const DISC = [];                                    // squares within half a mile
+for (let i = -9; i <= 9; i++) for (let j = -9; j <= 9; j++) if ((i * 96.5) ** 2 + (j * 110.85) ** 2 <= 804.67 ** 2) DISC.push(i * 10000 + j);
+const square = (d, lat, lon) => Math.floor((lon - d.lon0) / d.cell) * 10000 + Math.floor((lat - d.lat0) / d.cell);
+function crimeNear(d, lat, lon) {
+  const out = Array(9).fill(0), at = square(d, lat, lon);
+  for (const o of DISC) { const c = d.at.get(at + o); if (c) for (let k = 0; k < 9; k++) out[k] += c[k]; }
   return out;
 }
+const add = (c, kind) => PICK[kind].reduce((n, k) => n + c[k], 0);
 const below = (q, n) => Math.min(99, q.filter(v => v < n).length);
-const month = s => new Date(s + 'T12:00:00Z').toLocaleDateString('en-US', {month: 'short', year: 'numeric', timeZone: 'UTC'});
-const tone = p => p >= 75 ? 'bad' : p >= 40 ? 'warn' : 'ok';
+const LEVEL = [[25, 'Low for Houston', 'ok'], [50, 'Below typical for Houston', 'ok'], [75, 'Above typical for Houston', 'warn'], [90, 'High for Houston', 'bad'], [101, 'Very high for Houston', 'bad']];
+const level = pc => LEVEL.findIndex(l => pc < l[0]);
+const date = (s, o) => new Date(s + 'T12:00:00Z').toLocaleDateString('en-US', {...o, timeZone: 'UTC'});
+const span = d => date(d.start, {month: 'short', day: 'numeric', year: 'numeric'}) + ' to ' + date(d.end, {month: 'short', day: 'numeric', year: 'numeric'});
 
 async function crimeFor(h) {
   const rate = VILLAGES.includes(h.city) ? [.1, 5.3] : h.city ? RATES[h.city] : COUNTY_RATE[h.county];
@@ -210,14 +216,21 @@ async function crimeFor(h) {
     card('crime', big('Not covered by Houston police'), el('p', '', 'No figures here for ' + where + '. Use the CommunityCrimeMap link below.'));
     return {v: 'No data', p: 'No data'};
   }
-  const d = await loadCrime(), [v, p, b] = crimeNear(d, h), pv = below(d.q.v, v), pp = below(d.q.p, p);
-  const box = (n, name, pc) => { const e = el('div'); e.append(big(fmt(n) + ' ' + name, tone(pc)), el('p', '', 'More than ' + pc + '% of Houston blocks')); return e; };
-  const nums = el('div', 'nums'); nums.append(box(v, 'violent', pv), box(p, 'property', pp));
-  const kids = [nums, el('p', '', fmt(b) + ' of the property offenses were car break-ins.'),
-    small('Reported to HPD, ' + month(d.start) + ' to ' + month(d.end) + '. Compared with blocks that had any offense.')];
+  const d = await loadCrime(), c = crimeNear(d, h.lat, h.lon), kids = [small('12 months: ' + span(d) + ', the newest full year Houston police have posted.')], out = {};
+  for (const kind of ['violent', 'property']) {
+    const n = add(c, kind), last = c[kind === 'violent' ? 7 : 8], pc = below(d.q[kind], n), l = LEVEL[level(pc)], box = el('div', 'crime');
+    const top = el('div', 'crimetop'); top.append(el('h4', '', NAME[kind]), el('span', 'tag ' + l[2], l[1])); box.append(top);
+    const change = last >= 10 && n !== last ? (n < last ? 'Down' : 'Up') + ' from ' + fmt(last) + ' the year before.' : 'The year before: ' + fmt(last) + '.';
+    box.append(el('p', '', fmt(n) + ' reported, ' + (n >= 18 ? 'about ' + Math.round(n / 12) + ' a month' : 'fewer than 2 a month') + '. ' + change));
+    const t = el('table', 'types'), hr = el('tr'); hr.append(el('th', '', 'Type'), el('th', '', 'Here'), el('th', '', 'Typical')); t.append(hr);
+    for (const k of PICK[kind]) { const tr = el('tr'); tr.append(el('td', '', NAME[TYPES[k]]), el('td', '', fmt(c[k])), el('td', '', fmt(d.q[TYPES[k]][50]))); t.append(tr); }
+    const tot = el('tr', 'tot'); tot.append(el('td', '', 'Total'), el('td', '', fmt(n)), el('td', '', fmt(d.q[kind][50]))); t.append(tot);
+    box.append(t); kids.push(box); out[kind[0]] = fmt(n) + ', ' + l[1].replace(' for Houston', '').toLowerCase();
+  }
+  kids.push(small('Typical is the middle Houston block, counted the same way. Shops, offices and nightlife raise these counts.'));
   if (!h.cityKnown) kids.push(small('Couldn\'t confirm the city limits. Outside Houston these counts are too low.'));
   card('crime', ...kids);
-  return {v: v + ' (>' + pv + '%)', p: p + ' (>' + pp + '%)'};
+  return out;
 }
 
 // ---------- Superfund
@@ -233,8 +246,8 @@ async function superFor(h) {
   const list = Object.values(by).sort((a, b) => a.m - b.m), live = list.filter(s => !s.gone);
   const mi = m => m === 0 ? 'on the site' : (m / 1609.34).toFixed(1) + ' mi';
   const nice = s => s.toLowerCase().replace(/(^|[\s/(-])\w/g, c => c.toUpperCase());
-  if (!live.length) { card('super', big('None within 10 miles', 'ok')); return 'None in 10 mi'; }
-  const n = live[0], kids = [big(n.m === 0 ? 'On a Superfund site' : mi(n.m) + ' to the nearest', n.m < 1609 ? 'bad' : n.m < 4828 ? 'warn' : 'ok'), el('p', '', nice(n.name))];
+  if (!live.length) { card('super', big('None within 10 miles', 'tag ok')); return 'None in 10 mi'; }
+  const n = live[0], kids = [big(n.m === 0 ? 'On a Superfund site' : mi(n.m) + ' to the nearest', n.m < 1609 ? 'tag bad' : n.m < 4828 ? 'tag warn' : 'tag ok'), el('p', '', nice(n.name))];
   if (live.length > 1) kids.push(small('Next: ' + live.slice(1, 4).map(s => nice(s.name) + ', ' + mi(s.m)).join('; ')));
   const gone = list.find(s => s.gone);
   if (gone && gone.m < 4828) kids.push(small('Taken off the list after cleanup: ' + nice(gone.name) + ', ' + mi(gone.m)));
@@ -256,51 +269,69 @@ const DraftLayer = L.GridLayer.extend({
       const t = new Map(all), g = c.getContext('2d'), im = g.createImageData(256, 256);
       for (let j = 0; j < 256; j++) for (let i = 0; i < 256; i++) {
         const r = cellRank(t.get((Y[j] >> 8) + '/' + (X[i] >> 8)), X[i] & 255, Y[j] & 255);
-        if (r) im.data.set([...Z[r].rgb, 135], (j * 256 + i) * 4);
+        if (r) im.data.set([...Z[r].rgb, 150], (j * 256 + i) * 4);
       }
       g.putImageData(im, 0, 0); done(null, c);
     });
     return c;
   }
 });
-const FemaLayer = L.TileLayer.extend({
-  getTileUrl(co) {
-    const s = 2 * Math.PI * R / 2 ** co.z, x = co.x * s - Math.PI * R, y = Math.PI * R - co.y * s;
-    return FEMA + '/export?' + enc({bbox: [x, y - s, x + s, y].join(), bboxSR: 3857, imageSR: 3857, size: '256,256', layers: 'show:28', transparent: true, format: 'png32', f: 'image'});
-  }
-});
-const RAMP = ['#fee5d9', '#fcae91', '#fb6a4a', '#de2d26', '#a50f15'], CUTS = {v: [1, 3, 6, 12, 25], p: [1, 10, 25, 60, 150]};
-function crimeLayer(d, kind) {
-  const g = L.layerGroup(), k = kind === 'v' ? 0 : 1, draw = L.canvas({padding: .3}), S = 3, sum = new Map();
-  for (let i = 0; i < d.cells.length; i += 5) { const n = d.cells[i + 2 + k]; if (n) { const q = Math.floor(d.cells[i] / S) * 10000 + Math.floor(d.cells[i + 1] / S); sum.set(q, (sum.get(q) || 0) + n); } }
+let nowTurn = 0;
+function nowLayer() {                               // today's map, drawn from the county's copy
+  const g = L.layerGroup(), draw = L.canvas({padding: .3}); let have = null;
+  const paint = async () => {
+    const b = map.getBounds(), z = map.getZoom();
+    if (z < 13) { g.clearLayers(); have = null; $('#note').textContent = 'Zoom in to see today\'s flood zones.'; return; }
+    if (have && have.z === z && have.b.contains(b)) return;
+    const me = ++nowTurn, w = b.pad(.25); $('#note').textContent = 'Loading today\'s flood zones…';
+    try {
+      const j = await retry(() => getJson(COUNTY + '?' + enc({where: "FloodPlainType LIKE '%year%'", geometry: [w.getWest(), w.getSouth(), w.getEast(), w.getNorth()].map(v => v.toFixed(5)).join(), geometryType: 'esriGeometryEnvelope', inSR: 4326, spatialRel: 'esriSpatialRelIntersects', outFields: 'FloodPlainType', returnGeometry: true, outSR: 4326, maxAllowableOffset: (z >= 16 ? .00001 : z >= 14 ? .00003 : .00008), geometryPrecision: 5, f: 'json'}), 25000));
+      if (me !== nowTurn || view !== 'now') return;
+      g.clearLayers(); have = {b: w, z};
+      for (const f of j.features.sort((x, y) => countyRank(x.attributes) - countyRank(y.attributes))) if (f.geometry && f.geometry.rings)
+        L.polygon(f.geometry.rings.map(flip), {renderer: draw, stroke: false, fillColor: 'rgb(' + Z[countyRank(f.attributes)].rgb + ')', fillOpacity: .59, interactive: false}).addTo(g);
+      $('#note').textContent = j.features.length ? (j.exceededTransferLimit ? 'Zoom in to see every zone here.' : '') : 'No mapped flood zones in this view, or outside Harris County.';
+    } catch { if (me === nowTurn && view === 'now') $('#note').textContent = 'Today\'s flood map didn\'t load. Move the map to try again, or use the result on the flood card.'; }
+  };
+  g.on('add', () => { paint(); map.on('moveend', paint); }); g.on('remove', () => { nowTurn++; map.off('moveend', paint); });
+  return g;
+}
+const RAMP = ['#ffe08a', '#ffb347', '#f4722b', '#c81e1e', '#6a0011'];
+function crimeLayer(d, kind) {                      // each square shaded by the half mile around it
+  const g = L.layerGroup(), draw = L.canvas({padding: .1}), S = 2, seen = new Map(), covered = new Set();
+  for (const k of d.at.keys()) { const x = Math.floor(Math.floor(k / 10000) / S), y = Math.floor(k % 10000 / S); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) covered.add((x + i) * 10000 + y + j); }
   const paint = () => {
-    g.clearLayers(); if (map.getZoom() < 12) return;
-    const b = map.getBounds().pad(.1), w = d.cell * S;
-    for (const [q, n] of sum) {
-      const x = d.lon0 + Math.floor(q / 10000) * w, y = d.lat0 + q % 10000 * w;
-      if (x + w < b.getWest() || x > b.getEast() || y + w < b.getSouth() || y > b.getNorth()) continue;
-      const lvl = CUTS[kind].filter(c => n >= c).length - 1;
-      L.rectangle([[y, x], [y + w, x + w]], {renderer: draw, stroke: false, fillColor: RAMP[lvl], fillOpacity: .55}).bindTooltip(fmt(n) + (kind === 'v' ? ' violent' : ' property')).addTo(g);
+    g.clearLayers();
+    if (map.getZoom() < 13) { $('#note').textContent = 'Zoom in to see crime.'; return; }
+    $('#note').textContent = '';
+    const b = map.getBounds(), w = d.cell * S, ix = v => Math.floor((v - d.lon0) / w), iy = v => Math.floor((v - d.lat0) / w);
+    for (let x = ix(b.getWest()); x <= ix(b.getEast()); x++) for (let y = iy(b.getSouth()); y <= iy(b.getNorth()); y++) {
+      const k = x * 10000 + y; if (!covered.has(k)) continue;
+      const lon = d.lon0 + x * w, lat = d.lat0 + y * w;
+      if (!seen.has(k)) seen.set(k, add(crimeNear(d, lat + w / 2, lon + w / 2), kind));
+      const n = seen.get(k), l = level(below(d.q[kind], n));
+      L.rectangle([[lat, lon], [lat + w, lon + w]], {renderer: draw, stroke: false, fillColor: RAMP[l], fillOpacity: .62}).bindTooltip(fmt(n) + ' within half a mile in 12 months. ' + LEVEL[l][1] + '.').addTo(g);
     }
   };
   g.on('add', () => { paint(); map.on('moveend', paint); }); g.on('remove', () => map.off('moveend', paint));
   return g;
 }
 async function showLayer(v) {
-  view = v;
+  view = v; $('#note').textContent = ''; $('#kindbox').hidden = v !== 'crime';
   document.querySelectorAll('#layers button').forEach(b => b.setAttribute('aria-pressed', b.dataset.l === v));
   if (overlay) { overlay.remove(); overlay = null; }
   const leg = [], key = (c, t) => { const s = el('span'), i = el('i'); i.style.background = c; s.append(i, t); leg.push(s); };
-  if (v === 'draft') { overlay = new DraftLayer({minZoom: 11, maxZoom: 19}); [4, 3, 2, 1].forEach(r => key('rgba(' + Z[r].rgb + ',.65)', Z[r].t)); }
-  else if (v === 'now') {
-    overlay = new FemaLayer('', {minZoom: 13, maxZoom: 19, opacity: .6}); leg.push(el('span', '', 'FEMA\'s own colors: blue is the 100-year zone, orange the 500-year.'));
-    overlay.once('tileerror', () => { $('#legend').textContent = 'FEMA\'s map picture didn\'t load. The card still has the answer.'; });
+  if (v === 'draft' || v === 'now') {
+    overlay = v === 'draft' ? new DraftLayer({minZoom: 11, maxZoom: 19}) : nowLayer();
+    (v === 'draft' ? [4, 3, 2, 1] : [4, 3, 2]).forEach(r => key('rgba(' + Z[r].rgb + ',.75)', Z[r].t));
+    if (v === 'now') leg.push(el('span', '', 'From the county\'s February 2026 copy of FEMA\'s map.'));
   } else {
+    const kind = $('#kind').value;
     try {
-      const d = await loadCrime(); if (view !== v) return;
-      overlay = crimeLayer(d, v); CUTS[v].forEach((c, i) => key(RAMP[i], c + (CUTS[v][i + 1] ? '–' + (CUTS[v][i + 1] - 1) : '+')));
-      leg.push(el('span', '', 'offenses per square, ' + month(d.start) + ' to ' + month(d.end) + '. Houston police area only.'));
-    } catch { leg.push(el('span', '', 'Crime data isn\'t available right now.')); }
+      const d = await loadCrime(); if (view !== v || $('#kind').value !== kind) return;
+      overlay = crimeLayer(d, kind); ['Lowest quarter', 'Below typical', 'Above typical', 'High', 'Top 10%'].forEach((t, i) => key(RAMP[i], t));
+      leg.push(el('span', '', NAME[kind] + ' within half a mile of each square, compared with the rest of Houston. ' + span(d) + '.'));
+    } catch { $('#note').textContent = 'Crime data isn\'t available right now.'; }
   }
   $('#legend').replaceChildren(...leg);
   if (overlay) overlay.addTo(map);
@@ -308,11 +339,11 @@ async function showLayer(v) {
 function drawMap(h) {
   if (!map) {
     map = L.map('map', {scrollWheelZoom: false});
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · HCFCD · FEMA · EPA · HPD'}).addTo(map);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, className: 'base', attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · HCFCD · FEMA · EPA · HPD'}).addTo(map);
     houseLayer = L.layerGroup().addTo(map); siteLayer = L.layerGroup().addTo(map);
   }
   map.setView([h.lat, h.lon], 15); houseLayer.clearLayers(); siteLayer.clearLayers();
-  L.circle([h.lat, h.lon], {radius: 804.67, color: '#444', weight: 1.5, dashArray: '5 5', fill: false, interactive: false}).addTo(houseLayer);
+  L.circle([h.lat, h.lon], {radius: 804.67, color: '#000', weight: 2, dashArray: '6 6', fill: false, interactive: false}).addTo(houseLayer);
   L.circleMarker([h.lat, h.lon], {radius: 8, color: '#fff', weight: 3, fillColor: '#111', fillOpacity: 1}).bindTooltip(h.addr).addTo(houseLayer);
   showLayer(view);
 }
@@ -359,7 +390,7 @@ async function check(raw) {
   if (me !== turn) return;
   h.lot = lot.value || null;
   h.cityKnown = place.status === 'fulfilled'; h.city = h.cityKnown && place.value.features.length ? place.value.features[0].attributes.BASENAME : '';
-  if (h.lot) L.polygon(h.lot.map(flip), {color: '#111', weight: 2, fill: false, interactive: false}).addTo(houseLayer);
+  if (h.lot) L.polygon(h.lot.map(flip), {color: '#000', weight: 3, fill: false, interactive: false}).addTo(houseLayer);
   const sum = {}, fail = id => () => { if (me === turn) card(id, big('No answer'), el('p', '', 'The source didn\'t respond, so this is unknown, not clear. Press Check to retry.')); };
   const live = f => r => { if (me === turn) f(r); };
   await Promise.all([
@@ -375,6 +406,7 @@ async function check(raw) {
 const fromHash = () => { const m = location.hash.match(/^#q=(.*)$/s); if (m) { let t = m[1]; try { t = decodeURIComponent(t); } catch { /* use as is */ } $('#q').value = t; check(t); } };
 $('#form').onsubmit = e => { e.preventDefault(); $('#q').blur(); const h = '#q=' + encodeURIComponent($('#q').value.trim()); if (location.hash === h) fromHash(); else location.hash = h; };
 document.querySelectorAll('#layers button').forEach(b => { b.onclick = () => showLayer(b.dataset.l); });
+$('#kind').onchange = () => showLayer('crime');
 $('#base').textContent = PAGE + '#q=';
 $('#bm').href = "javascript:void(window.open('" + PAGE + "#q='+encodeURIComponent(location.href)))";
 window.addEventListener('hashchange', fromHash);
