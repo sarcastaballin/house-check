@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <title>House Check</title>
 <link rel="stylesheet" href="vendor/leaflet.css">
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
 <header>
@@ -59,23 +59,9 @@
     <div class="scroll"><table><thead><tr><th>House</th><th>Draft flood</th><th>Flood today</th><th>Violent</th><th>Property</th><th>Superfund</th><th></th></tr></thead><tbody id="saved"></tbody></table></div>
     <p class="muted">Saved on this device only.</p>
   </section>
-  <details>
-    <summary>Set up one-tap checks</summary>
-    <h3>iPhone</h3>
-    <ol>
-      <li>Open the Shortcuts app, tap +, and name the shortcut <b>Check this house</b>.</li>
-      <li>Open its details (ⓘ) and turn on <b>Show in Share Sheet</b>. Set it to receive URLs and Text.</li>
-      <li>Add the action <b>Expand URL</b> with Shortcut Input. HAR's app shares short links, and this opens them up.</li>
-      <li>Add the action <b>URL Encode</b> with Expanded URL.</li>
-      <li>Add the action <b>Open URLs</b> with this address, followed by the URL Encoded Text:<br><code id="base"></code></li>
-    </ol>
-    <p>Then in HAR, tap Share and choose Check this house.</p>
-    <h3>Laptop</h3>
-    <p>Drag this to your bookmarks bar, then click it on any HAR listing: <a id="bm" class="bm" href="#">Check this house</a></p>
-  </details>
 </main>
 <script src="vendor/leaflet.js"></script>
 <script src="vendor/LercDecode.js"></script>
-<script src="app.js?v=14"></script>
+<script src="app.js?v=15"></script>
 </body>
 </html>

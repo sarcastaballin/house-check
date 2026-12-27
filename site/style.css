@@ -38,9 +38,7 @@ a{color:var(--acc)}
 table{border-collapse:collapse;width:100%;margin-top:10px;font-size:16px}th,td{text-align:left;padding:9px 12px 9px 0;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mut)}
 #savedbox td:first-child{min-width:150px}td button{padding:4px 10px;min-height:38px;font-size:15px}
 .types th,.types td{padding:5px 0}.types th+th,.types td+td{text-align:right;width:76px;font-variant-numeric:tabular-nums}.types .tot td{font-weight:700;border-bottom:0}
-details{border-top:1px solid var(--line);margin-top:20px;padding-top:12px}summary{cursor:pointer;font-weight:700;min-height:34px}details h3{margin-top:14px}details li{margin-bottom:6px}
-code{word-break:break-all;border:1px solid var(--line);border-radius:5px;padding:2px 5px;font-size:15px}
-.bm{display:inline-block;padding:7px 13px;border:2px dashed var(--acc);border-radius:8px;text-decoration:none;font-weight:600}
+details{border-top:1px solid var(--line);margin-top:20px;padding-top:12px}summary{cursor:pointer;font-weight:700;min-height:34px}
 @media (min-width:900px){.cols{grid-template-columns:minmax(380px,5fr) 7fr}#map{height:600px}.mapwrap{position:sticky;top:12px;align-self:start}}
 .bar{margin-top:10px}.barlabel{display:flex;justify-content:space-between;gap:12px;font-size:16px}
 .track{height:12px;background:#e3e7ee;border-radius:6px;margin-top:3px;overflow:hidden}.fill{height:100%;background:var(--acc)}

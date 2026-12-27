@@ -8,6 +8,31 @@ new draft), reported crime and Superfund sites. Works on a phone or a laptop.
 - `.github/workflows/site.yml` rebuilds the crime counts and publishes the page
   on every change and twice a month.
 
+## One-tap checks
+
+### iPhone
+
+1. Open the Shortcuts app, tap **+**, and name the shortcut **Check this House**.
+2. Tap **ⓘ** and turn on **Show in Share Sheet**. Set it to receive **URLs** and **Text**.
+   Set "If there's no input" to **Get Clipboard**.
+3. Add **Expand URL** with **Shortcut Input**. The HAR app shares short links, and this opens them up.
+4. Add **URL Encode** (set to Encode) with **Expanded URL**.
+5. Add **Open URLs** with this address, followed directly by **URL Encoded Text**:
+   `https://sarcastaballin.github.io/house-check/#q=`
+
+Then in HAR, tap Share, scroll down and choose Check this House. If it isn't there,
+tap Edit Actions and add it. To give it to someone else, press and hold the
+shortcut, then Share, then Copy iCloud Link.
+
+### Laptop
+
+Make a new bookmark named "Check this house" and paste this as its address. Click
+it on any HAR listing.
+
+```
+javascript:void(window.open('https://sarcastaballin.github.io/house-check/#q='+encodeURIComponent(location.href)))
+```
+
 ## Sources and limits
 
 - Draft flood zones: Harris County Flood Control District, MAAPnext. Not final.

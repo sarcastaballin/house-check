@@ -1,6 +1,5 @@
 'use strict';
 const $ = s => document.querySelector(s);
-const PAGE = location.origin + location.pathname;
 const DRAFT = 'https://tiledimageservices2.arcgis.com/nLl0k0Mja5hnSeSl/arcgis/rest/services/MAAPNext_FloodHazardZones/ImageServer/tile/';
 const FEMA = 'https://hazards.fema.gov/arcgis/rest/services/public/NFHL/MapServer';
 const COUNTY = 'https://services2.arcgis.com/nLl0k0Mja5hnSeSl/arcgis/rest/services/FEMA_Effective_Floodplains/FeatureServer/0/query';
@@ -502,7 +501,7 @@ async function check(raw) {
   const me = ++turn, text = readInput(raw);
   $('#report').hidden = true; current = null;
   if (!text) return say(!raw.trim() ? 'No address came through. Paste the street address or HAR link.'
-    : /hartech\.io/i.test(raw) ? 'That\'s a short HAR link, which doesn\'t contain the address. Add the Expand URL step to your shortcut (see the setup steps below), or paste the street address.'
+    : /hartech\.io/i.test(raw) ? 'That\'s a short HAR link, which doesn\'t contain the address. Paste the street address, or check that your shortcut has the Expand URL step.'
     : 'That link doesn\'t contain an address. Paste the street address instead.', true);
   $('#q').value = text; say('Finding the address…');
   let h; try { h = await geocode(text); } catch { if (me === turn) say('The address lookup didn\'t answer. Try again in a minute.', true); return; }
@@ -538,7 +537,5 @@ const fromHash = () => { const m = location.hash.match(/^#q=(.*)$/s); if (m) { l
 $('#form').onsubmit = e => { e.preventDefault(); $('#q').blur(); const h = '#q=' + encodeURIComponent($('#q').value.trim()); if (location.hash === h) fromHash(); else location.hash = h; };
 document.querySelectorAll('#layers button').forEach(b => { b.onclick = () => showLayer(b.dataset.l); });
 $('#kind').onchange = () => showLayer('crime');
-$('#base').textContent = PAGE + '#q=';
-$('#bm').href = "javascript:void(window.open('" + PAGE + "#q='+encodeURIComponent(location.href)))";
 window.addEventListener('hashchange', fromHash);
 drawSaved(); fromHash();
