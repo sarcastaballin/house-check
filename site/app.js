@@ -354,7 +354,7 @@ $('#addplace').onsubmit = async e => {
 };
 
 // ---------- map
-let map, houseLayer, siteLayer, overlay, view = 'draft', zoomed = false;
+let map, houseLayer, siteLayer, overlay, view = 'draft';
 const DraftLayer = L.GridLayer.extend({
   createTile(co, done) {
     const c = document.createElement('canvas'), s = this.getTileSize(); c.width = c.height = 256;
@@ -410,7 +410,10 @@ function lotFor(num, [side, name], near) {
   const same = onStreet.find(l => l.num === n) || near.find(l => new RegExp('\\b' + n + '\\b').test(l.name)); if (same) return same;
   // no exact match: only a big site (shops, apartments) a few numbers away, never a neighbor's house
   const by = onStreet.map(l => [Math.abs(l.num - n), l]).filter(([gap, l]) => l.size > 30000 && gap % 2 === 0 && gap <= 20).sort((a, b) => a[0] - b[0]);
-  return by.length ? by[0][1] : null;
+  if (by.length) return by[0][1];
+  // a complex can front several blocks under one number: use it if it's right in front, on the same side, with no other lot that could be it
+  const side1 = onStreet.filter(l => (l.num - n) % 2 === 0 && Math.abs(l.num - n) <= 200).sort((a, b) => a.d - b.d), big = side1[0];
+  return big && big.size > 60000 && big.d <= 40 && !side1.some(l => l.num !== big.num && l.d < big.d + 15) ? big : null;
 }
 function spotOnLot(lat, lon, lot) {
   const ring = lot.rings.filter(g => g.length > 3).sort((a, b) => metresTo(lat, lon, [a]) - metresTo(lat, lon, [b]))[0]; if (!ring) return null;
@@ -433,7 +436,7 @@ function placeSpots(d, h) {
       outFields: 'ADDRESS,PROP_NAME,Shape__Area', returnGeometry: true, outSR: 4326, geometryPrecision: 6, maxAllowableOffset: .00001, f: 'json'})}).catch(() => ({}))));
     const lots = found.flatMap(j => j.features || []).filter(f => f.geometry && f.geometry.rings).map(f => { const m = /^(\d+)\s+(.*)$/.exec((f.attributes.ADDRESS || '').trim()); return m && {num: +m[1], rest: m[2], name: f.attributes.PROP_NAME || '', size: f.attributes.Shape__Area || 0, rings: f.geometry.rings}; }).filter(Boolean);
     for (const s of spots) {
-      const lot = lotFor(s.num, d.streets[s.st], lots.filter(l => metresTo(s.lat, s.lon, l.rings) <= 70)), p = lot && spotOnLot(s.lat, s.lon, lot);
+      const lot = lotFor(s.num, d.streets[s.st], lots.map(l => ({...l, d: metresTo(s.lat, s.lon, l.rings)})).filter(l => l.d <= 70)), p = lot && spotOnLot(s.lat, s.lon, lot);
       if (p) s.at = p;
     }
   })().catch(() => {});
@@ -462,7 +465,7 @@ function crimeLayer(d, pick, h) {                   // one bubble per address, i
   return {g, count};
 }
 // ---------- what's next door, from the city's copy of the appraisal records
-const NEW_FROM = new Date().getFullYear() - 4, NEAR = 402;   // metres, a quarter mile
+const NEW_FROM = new Date().getFullYear() - 4, NEAR = 804.67;   // metres, half a mile
 const LOT = {vacant: ['Vacant lot', '#ffb300'], fresh: ['New house, ' + NEW_FROM + ' or later', '#1e6fd9'], business: ['Business, school or church', '#d3321d'], apartments: ['Apartments', '#7b3fb5']};
 const USE = [[/bar\/lounge/i, 'Bar'], [/night club/i, 'Nightclub'], [/ice house/i, 'Ice house'], [/service station|gas pump/i, 'Gas station'], [/restaurant/i, 'Restaurant'], [/fast food/i, 'Fast food'], [/food stand/i, 'Food stand'],
   [/retail single|discount dep|power center/i, 'Store'], [/retail multi|downtown row|mixed retail|strip shop|shopping|retail condo/i, 'Shopping center or row of shops'], [/office - ware/i, 'Office and warehouse'], [/medical office/i, 'Medical office'], [/office/i, 'Office building'],
@@ -493,24 +496,47 @@ const shape = r => {                                // area against perimeter: a
 };
 async function loadLots(h) {
   await h.ready;
-  const j = await retry(() => getJson(BUILDING + '?' + enc({where: "STATECLASS <> 'A1' OR STATECLASS IS NULL" + [0, 1, 2, 3, 4].map(i => " OR YEAR_BUILT LIKE '%" + (NEW_FROM + i) + "%'").join(''), geometry: h.lon + ',' + h.lat, geometryType: 'esriGeometryPoint', inSR: 4326, distance: NEAR, units: 'esriSRUnit_Meter', spatialRel: 'esriSpatialRelIntersects',
+  const page = from => retry(() => getJson(BUILDING + '?' + enc({resultOffset: from, resultRecordCount: 2000, orderByFields: 'OBJECTID', maxAllowableOffset: .000004, where: "STATECLASS <> 'A1' OR STATECLASS IS NULL" + [0, 1, 2, 3, 4].map(i => " OR YEAR_BUILT LIKE '%" + (NEW_FROM + i) + "%'").join(''), geometry: h.lon + ',' + h.lat, geometryType: 'esriGeometryPoint', inSR: 4326, distance: NEAR, units: 'esriSRUnit_Meter', spatialRel: 'esriSpatialRelIntersects',
     outFields: 'PARCEL_ID,PROP_NAME,ADDRESS,STATECLASS,LANDUSE_DS,BLDG_STYDS,YEAR_BUILT,TOT_LANDAR,LEGALDSCR1,LEGALDSCR2', returnGeometry: true, outSR: 4326, geometryPrecision: 6, f: 'json'}), 25000));
-  if (!j.features) throw new Error('no answer');
+  const all = [];
+  for (let more = true; more && all.length < 10000;) { const j = await page(all.length); if (!j.features) throw new Error('no answer'); all.push(...j.features); more = j.exceededTransferLimit && j.features.length > 0; }
   const out = [], seen = new Set(), id = h.facts && h.facts.HCAD_NUM;
-  for (const f of j.features) {
+  for (const f of all) {
     const g = f.geometry && f.geometry.rings; if (!g || !g[0] || f.attributes.PARCEL_ID === id) continue;
     const at = g[0][0].join() + g[0].length, k = lotKind(f.attributes, shape(g) < .15);
     if (!k || seen.has(at + k.k)) continue; seen.add(at + k.k);
     out.push({...k, rings: g, addr: (f.attributes.ADDRESS || '').trim()});
   }
+  const places = await loadPlaces().catch(() => null);
+  if (places) for (const l of out) if (l.k === 'business' || l.k === 'apartments') l.places = placesOn(places, l);
   return out;
 }
+let placeData;                                      // shop and other names, from OpenStreetMap
+function loadPlaces() {
+  placeData = placeData || getJson('data/places.json?v=1', 20000).then(d => { if (d.v !== 1) throw new Error('old data'); return d; });
+  placeData.catch(() => { placeData = null; });
+  return placeData;
+}
+function placesOn(d, l) {
+  const xs = l.rings[0].map(p => p[0]), ys = l.rings[0].map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), out = [], seen = new Set();
+  let lo = 0, hi = d.p.length / 4; while (lo < hi) { const m = lo + hi >> 1; if (d.p[m * 4] < y0) lo = m + 1; else hi = m; }   // sorted by latitude
+  for (let i = lo * 4; i < d.p.length && d.p[i] <= y1; i += 4) {
+    const x = d.p[i + 1], name = d.p[i + 2], kind = d.kinds[d.p[i + 3]], key = (name || kind).toLowerCase();
+    if (x < x0 || x > x1 || seen.has(key) || !inside(x, d.p[i], l.rings)) continue;
+    seen.add(key); out.push({name, kind});
+  }
+  return out.sort((a, b) => !a.name - !b.name || (a.name || a.kind).localeCompare(b.name || b.kind));
+}
 function lotsLayer(d) {
-  const g = L.layerGroup(), draw = L.canvas({padding: .3});
+  const g = L.layerGroup(), draw = L.canvas({padding: .3, tolerance: 5});
   for (const l of [...d].sort((a, b) => area(b.rings) - area(a.rings))) {
     const box = el('div', 'lot'), num = /^[1-9]\d* /.test(l.addr), street = l.addr.replace(/( (?:ST|DR|LN|RD|AVE|BLVD|CT|PL|WAY|PKWY|FWY|TRL|CIR|SQ|TER)) \S+$/i, '$1').toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase());
     box.append(el('b', '', l.name || l.t)); if (l.name) box.append(el('div', '', l.t)); if (num) box.append(el('div', '', street)); if (l.built) box.append(el('div', '', 'Built ' + l.built));
-    const p = L.polygon(l.rings.map(flip), {renderer: draw, color: '#222', weight: 1, fillColor: LOT[l.k][1], fillOpacity: .72}), c = p.getBounds().getCenter(), a = el('a', '', 'Open in Maps');
+    if (l.places && l.places.length) {
+      const list = el('ul'), show = l.places.slice(0, 12); for (const s of show) list.append(el('li', '', s.name ? s.name + ' (' + s.kind.charAt(0).toLowerCase() + s.kind.slice(1) + ')' : s.kind));
+      if (l.places.length > 12) list.append(el('li', '', 'and ' + (l.places.length - 12) + ' more')); box.append(list, el('div', 'small', 'May not be complete.'));
+    }
+    const p = L.polygon(l.rings.map(flip), {renderer: draw, color: '#222', weight: .6, fillColor: LOT[l.k][1], fillOpacity: .72}), c = p.getBounds().getCenter(), a = el('a', '', 'Open in Maps');
     a.href = 'https://www.google.com/maps/search/?' + enc({api: 1, query: num ? street + ', Houston, TX' : c.lat.toFixed(6) + ',' + c.lng.toFixed(6)}); a.target = '_blank'; a.rel = 'noopener'; box.append(a);
     p.bindPopup(box, {maxWidth: 240}).addTo(g);
   }
@@ -522,12 +548,12 @@ function nowDate() {                                // when the county last chan
   nowDay.catch(() => { nowDay = null; });
   return nowDay;
 }
+const wide = v => v === 'crime' || v === 'lots';     // the two that fill the half-mile circle
 async function showLayer(v) {
   const was = view; view = v; $('#note').textContent = ''; $('#kindbox').hidden = v !== 'crime';
   document.querySelectorAll('#layers button').forEach(b => b.setAttribute('aria-pressed', b.dataset.l === v));
   if (overlay) { overlay.remove(); overlay = null; }
-  $('#map').classList.toggle('tall', v === 'crime'); map.invalidateSize({animate: false}); if (v === 'crime' && was !== v && current) map.setView([current.lat, current.lon], 15, {animate: false});
-  if (current && (v === 'lots') !== zoomed) { zoomed = v === 'lots'; map.setView([current.lat, current.lon], zoomed ? 17 : 15, {animate: false}); }
+  $('#map').classList.toggle('tall', wide(v)); map.invalidateSize({animate: false}); if (wide(v) && !wide(was) && current) map.setView([current.lat, current.lon], 15, {animate: false});
   const leg = [], key = (c, t) => { const s = el('span'), i = el('i'); i.style.background = c; s.append(i, t); leg.push(s); };
   if (v === 'draft' || v === 'now') {
     overlay = v === 'draft' ? new DraftLayer({minZoom: 11, maxZoom: 19}) : nowLayer();
@@ -561,7 +587,7 @@ function drawMap(h) {
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, className: 'base', attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Esri · HCFCD · FEMA · EPA · HPD'}).addTo(map);
     houseLayer = L.layerGroup().addTo(map); siteLayer = L.layerGroup().addTo(map);
   }
-  zoomed = false; map.setView([h.lat, h.lon], 15); houseLayer.clearLayers(); siteLayer.clearLayers();
+  map.setView([h.lat, h.lon], 15); houseLayer.clearLayers(); siteLayer.clearLayers();
   L.circle([h.lat, h.lon], {radius: 804.67, color: '#000', weight: 2, dashArray: '6 6', fill: false, interactive: false}).addTo(houseLayer);
   L.circleMarker([h.lat, h.lon], {radius: 8, color: '#fff', weight: 3, fillColor: '#111', fillOpacity: 1}).bindTooltip(h.addr).addTo(houseLayer);
   showLayer(view);

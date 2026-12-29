@@ -5,7 +5,7 @@ new draft), reported crime and Superfund sites. Works on a phone or a laptop.
 
 - `site/` is the page. It runs entirely in the browser and has no keys or logins.
 - `scripts/build_crime.py` turns Houston police files into counts per address.
-- Crime bubbles: police pin each crime to the street in front of the address. The map moves it onto the matching lot using the city's property records. If no lot matches, it stays on the street.
+- Crime bubbles: police pin each crime to the street in front of the address. The map moves it onto the matching lot using the city's property records. If the number isn't listed but one big complex sits right in front on the same side, it goes there. Otherwise it stays on the street.
 - `.github/workflows/site.yml` rebuilds the crime counts and publishes the page
   on every change and twice a month.
 
@@ -52,7 +52,7 @@ javascript:void(window.open('https://sarcastaballin.github.io/house-check/#q='+e
 - Property record: Harris Central Appraisal District. Year built, remodel year, living area and the previous year's value come from the City of Houston's copy of its records. The owner's name is shown as the county lists it and is not stored. Mailing addresses are never shown.
 - Next door: the City of Houston's copy of the appraisal records, which can be a year or
   more old. New means built in the last four years. Private streets, retention land,
-  utility land and thin strips are left out. Covers a quarter mile in Harris County. "Builder's empty lot" is land held as homebuilder inventory.
+  utility land and thin strips are left out. Covers half a mile in Harris County. Shop names in the popups come from OpenStreetMap (© OpenStreetMap contributors, ODbL), refreshed with the twice-monthly build; volunteers keep it up, so some places are missing or out of date. "Builder's empty lot" is land held as homebuilder inventory.
 - Drive times: OSRM on OpenStreetMap roads, without traffic. Address lookup: Esri.
 - Addresses go to those services from the browser. Saved houses and places stay on
   the device.

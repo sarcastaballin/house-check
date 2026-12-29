@@ -30,6 +30,23 @@ jobs:
             curl -fsS -o site/data/$f.json "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/$f.json" || rm -f site/data/$f.json
           done
           echo "::warning::Crime data was not refreshed"
+      - name: Get place names from OpenStreetMap, at most every 10 days
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          old="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/data/places.json"
+          curl -fsS -o site/data/places.json "$old" || rm -f site/data/places.json
+          age=$(python3 -c "import json,datetime as d; print((d.date.today()-d.date.fromisoformat(json.load(open('site/data/places.json'))['asof'])).days)" 2>/dev/null || echo 999)
+          if [ "$age" -ge 10 ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool >/dev/null
+            cd "$RUNNER_TEMP"
+            curl -fsSL --retry 2 -o tx.osm.pbf https://download.geofabrik.de/north-america/us/texas-latest.osm.pbf
+            osmium extract --no-progress -b -95.97,29.49,-94.90,30.18 tx.osm.pbf -o h.osm.pbf
+            osmium tags-filter h.osm.pbf nwr/shop nwr/amenity nwr/leisure nwr/tourism nwr/office nwr/craft nwr/club nwr/healthcare nwr/building=retail,commercial,apartments,church nwr/landuse=retail -o f.osm.pbf
+            osmium export f.osm.pbf -f geojsonseq --geometry-types=point,polygon | python3 "$GITHUB_WORKSPACE/scripts/build_places.py" new.json
+            mv new.json "$GITHUB_WORKSPACE/site/data/places.json"
+          fi
+          ls -l "$GITHUB_WORKSPACE/site/data"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
