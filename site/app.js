@@ -557,7 +557,7 @@ async function showLayer(v) {
   if (current && v !== was && (wide(v) || was === 'lots')) map.setView([current.lat, current.lon], v === 'lots' ? 16 : 15, {animate: false});
   const leg = [], key = (c, t) => { const s = el('span'), i = el('i'); i.style.background = c; s.append(i, t); leg.push(s); };
   if (v === 'draft' || v === 'now') {
-    overlay = v === 'draft' ? new DraftLayer({minZoom: 11, maxZoom: 19}) : nowLayer();
+    overlay = v === 'draft' ? new DraftLayer({minZoom: 9, maxZoom: 19}) : nowLayer();
     (v === 'draft' ? [4, 3, 2, 1] : [4, 3, 2]).forEach(r => key('rgba(' + Z[r].rgb + ',.75)', Z[r].t));
     if (v === 'now') { const e = el('span', '', 'FEMA\'s current map.'); leg.push(e); nowDate().then(t => { e.textContent = 'FEMA\'s current map, last updated by the county ' + t + '.'; }).catch(() => {}); }
   } else if (v === 'lots') {
@@ -586,6 +586,7 @@ function drawMap(h) {
   if (!map) {
     map = L.map('map', {scrollWheelZoom: false});
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, className: 'base', attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Esri · HCFCD · FEMA · EPA · HPD'}).addTo(map);
+    map.on('zoomend', () => { if (view === 'draft') $('#note').textContent = map.getZoom() < 9 ? 'Zoom in to see the draft flood zones.' : ''; });
     houseLayer = L.layerGroup().addTo(map); siteLayer = L.layerGroup().addTo(map);
   }
   map.setView([h.lat, h.lon], view === 'lots' ? 16 : 15); houseLayer.clearLayers(); siteLayer.clearLayers();
