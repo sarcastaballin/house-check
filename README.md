@@ -5,6 +5,7 @@ new draft), reported crime and Superfund sites. Works on a phone or a laptop.
 
 - `site/` is the page. It runs entirely in the browser and has no keys or logins.
 - `scripts/build_crime.py` turns Houston police files into counts per address.
+- Crime bubbles: police pin each crime to the street in front of the address. The map moves it onto the matching lot using the city's property records. If no lot matches, it stays on the street.
 - `.github/workflows/site.yml` rebuilds the crime counts and publishes the page
   on every change and twice a month.
 

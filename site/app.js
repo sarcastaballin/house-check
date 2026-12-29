@@ -30,8 +30,8 @@ const small = t => el('p', 'small', t);
 const fmt = n => n.toLocaleString('en-US');
 const enc = o => new URLSearchParams(o).toString();
 
-async function getJson(url, ms = 15000) {
-  const r = await fetch(url, {signal: AbortSignal.timeout(ms)});
+async function getJson(url, ms = 15000, opt = {}) {
+  const r = await fetch(url, {...opt, signal: AbortSignal.timeout(ms)});
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const j = await r.json();
   if (j.error) throw new Error(j.error.message || 'service error');
@@ -401,10 +401,47 @@ const PLACE_NAME = [[/^residence/i, 'Home or apartment'], [/^parking/i, 'Parking
 const placeName = t => (PLACE_NAME.find(x => x[0].test(t)) || [0, t.replace(/\/(?=\S)/g, ' or ')])[1] || 'Unknown';
 const PART = ['Mostly overnight, 10 PM to 6 AM', 'Mostly daytime, 6 AM to 6 PM', 'Mostly evening, 6 to 10 PM'];
 const street = t => t.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()).replace(/(\d)(St|Nd|Rd|Th)\b/g, (m, n, e) => n + e.toLowerCase());
+// Police pin a crime to the street in front of the address. Move each one onto its own lot when the city's
+// records show which lot that is; otherwise it stays where police put it. Counts don't change.
+const inRing = (lat, lon, ring) => { let hit = false; for (let i = 1; i < ring.length; i++) { const [x1, y1] = ring[i - 1], [x2, y2] = ring[i]; if ((y1 > lat) !== (y2 > lat) && lon < (x2 - x1) * (lat - y1) / (y2 - y1) + x1) hit = !hit; } return hit; };
+function lotFor(num, [side, name], near) {
+  const n = +num; if (!name || !/^[1-9]\d*$/.test(num)) return null;
+  const onStreet = near.filter(l => (' ' + l.rest + ' ').includes(' ' + name + ' ') && !(side && /^[NSEW] /.test(l.rest) && l.rest[0] !== side[0]));
+  const same = onStreet.find(l => l.num === n) || near.find(l => new RegExp('\\b' + n + '\\b').test(l.name)); if (same) return same;
+  // no exact match: only a big site (shops, apartments) a few numbers away, never a neighbor's house
+  const by = onStreet.map(l => [Math.abs(l.num - n), l]).filter(([gap, l]) => l.size > 30000 && gap % 2 === 0 && gap <= 20).sort((a, b) => a[0] - b[0]);
+  return by.length ? by[0][1] : null;
+}
+function spotOnLot(lat, lon, lot) {
+  const ring = lot.rings.filter(g => g.length > 3).sort((a, b) => metresTo(lat, lon, [a]) - metresTo(lat, lon, [b]))[0]; if (!ring) return null;
+  let a = 0, x = 0, y = 0; const [ox, oy] = ring[0];
+  for (let i = 1; i < ring.length; i++) { const x1 = ring[i - 1][0] - ox, y1 = ring[i - 1][1] - oy, x2 = ring[i][0] - ox, y2 = ring[i][1] - oy, c = x1 * y2 - x2 * y1; a += c; x += (x1 + x2) * c; y += (y1 + y2) * c; }
+  if (!a) return null; const mid = [oy + y / (3 * a), ox + x / (3 * a)], far = apart(lat, lon, ...mid);
+  if (lot.size <= 15000 && inRing(...mid, ring)) return mid;              // a house lot: the middle
+  for (let m = 0, first = null; m <= far; m += 3) {                       // a big site: just inside, nearest the street address
+    const p = [lat + (mid[0] - lat) * m / far, lon + (mid[1] - lon) * m / far];
+    if (!inRing(...p, ring)) { if (first !== null) return null; continue; }
+    if (first === null) first = m; if (m - first >= 24 || m + 3 > far) return p;
+  }
+  return null;
+}
+function placeSpots(d, h) {
+  return h.placed = h.placed || (async () => {
+    const spots = crimeNear(d, h).spots, groups = []; for (let i = 0; i < spots.length; i += 60) groups.push(spots.slice(i, i + 60));
+    const found = await Promise.all(groups.map(g => getJson(BUILDING, 9000, {method: 'POST', body: new URLSearchParams({where: "ADDRESS NOT LIKE '0 %'",
+      geometry: JSON.stringify({points: g.map(s => [+s.lon.toFixed(6), +s.lat.toFixed(6)]), spatialReference: {wkid: 4326}}), geometryType: 'esriGeometryMultipoint', inSR: 4326, distance: 60, units: 'esriSRUnit_Meter', spatialRel: 'esriSpatialRelIntersects',
+      outFields: 'ADDRESS,PROP_NAME,Shape__Area', returnGeometry: true, outSR: 4326, geometryPrecision: 6, maxAllowableOffset: .00001, f: 'json'})}).catch(() => ({}))));
+    const lots = found.flatMap(j => j.features || []).filter(f => f.geometry && f.geometry.rings).map(f => { const m = /^(\d+)\s+(.*)$/.exec((f.attributes.ADDRESS || '').trim()); return m && {num: +m[1], rest: m[2], name: f.attributes.PROP_NAME || '', size: f.attributes.Shape__Area || 0, rings: f.geometry.rings}; }).filter(Boolean);
+    for (const s of spots) {
+      const lot = lotFor(s.num, d.streets[s.st], lots.filter(l => metresTo(s.lat, s.lon, l.rings) <= 70)), p = lot && spotOnLot(s.lat, s.lon, lot);
+      if (p) s.at = p;
+    }
+  })().catch(() => {});
+}
 function crimeLayer(d, pick, h) {                   // one bubble per address, inside the circle
   const g = L.layerGroup(), want = PICKED[pick] || (k => k === +pick); let count = 0;
   for (const s of crimeNear(d, h).spots) {
-    const {lat, lon} = s, kinds = {}, places = {}, parts = [0, 0, 0, 0]; let n = 0;
+    const [lat, lon] = s.at || [s.lat, s.lon], kinds = {}, places = {}, parts = [0, 0, 0, 0]; let n = 0;
     for (const r of s.rows) {
       if (!want(r.k)) continue;
       const p = placeName(d.places[r.place]);
@@ -509,7 +546,7 @@ async function showLayer(v) {
     const pick = $('#kind').value, h = current;
     try {
       $('#note').textContent = 'Loading crimes…'; $('#legend').replaceChildren();
-      const d = await loadCrime(); await h.ready; if (view !== v || $('#kind').value !== pick || current !== h) return;
+      const d = await loadCrime(); await h.ready; await placeSpots(d, h); if (view !== v || $('#kind').value !== pick || current !== h) return;
       const c = crimeLayer(d, pick, h); overlay = c.g;
       $('#note').textContent = c.count ? '' : h.cityKnown && h.city !== 'Houston' ? 'Only Houston police reports are mapped, and this house is outside the city.' : 'None reported within half a mile.';
       leg.push(el('span', '', 'Bigger circle means more crime. Tap for details.'), el('span', '', span(d)));
