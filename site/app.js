@@ -354,7 +354,7 @@ $('#addplace').onsubmit = async e => {
 };
 
 // ---------- map
-let map, houseLayer, siteLayer, overlay, view = 'draft';
+let map, ring, houseLayer, siteLayer, overlay, view = 'draft';
 const DraftLayer = L.GridLayer.extend({
   createTile(co, done) {
     const c = document.createElement('canvas'), s = this.getTileSize(); c.width = c.height = 256;
@@ -465,7 +465,7 @@ function crimeLayer(d, pick, h) {                   // one bubble per address, i
   return {g, count};
 }
 // ---------- what's next door, from the city's copy of the appraisal records
-const NEW_FROM = new Date().getFullYear() - 4, NEAR = 804.67;   // metres, half a mile
+const NEW_FROM = new Date().getFullYear() - 4, NEAR = 402.34;   // metres, a quarter mile
 const LOT = {vacant: ['Vacant lot', '#ffb300'], fresh: ['New house, ' + NEW_FROM + ' or later', '#1e6fd9'], business: ['Business, school or church', '#d3321d'], apartments: ['Apartments', '#7b3fb5']};
 const USE = [[/bar\/lounge/i, 'Bar'], [/night club/i, 'Nightclub'], [/ice house/i, 'Ice house'], [/service station|gas pump/i, 'Gas station'], [/restaurant/i, 'Restaurant'], [/fast food/i, 'Fast food'], [/food stand/i, 'Food stand'],
   [/retail single|discount dep|power center/i, 'Store'], [/retail multi|downtown row|mixed retail|strip shop|shopping|retail condo/i, 'Shopping center or row of shops'], [/office - ware/i, 'Office and warehouse'], [/medical office/i, 'Medical office'], [/office/i, 'Office building'],
@@ -548,12 +548,13 @@ function nowDate() {                                // when the county last chan
   nowDay.catch(() => { nowDay = null; });
   return nowDay;
 }
-const wide = v => v === 'crime' || v === 'lots';     // the two that fill the half-mile circle
+const wide = v => v === 'crime' || v === 'lots';     // the two that fill the map with their circle
 async function showLayer(v) {
   const was = view; view = v; $('#note').textContent = ''; $('#kindbox').hidden = v !== 'crime';
   document.querySelectorAll('#layers button').forEach(b => b.setAttribute('aria-pressed', b.dataset.l === v));
   if (overlay) { overlay.remove(); overlay = null; }
-  $('#map').classList.toggle('tall', wide(v)); map.invalidateSize({animate: false}); if (wide(v) && !wide(was) && current) map.setView([current.lat, current.lon], 15, {animate: false});
+  $('#map').classList.toggle('tall', wide(v)); map.invalidateSize({animate: false}); if (ring) ring.setRadius(v === 'lots' ? NEAR : 804.67);
+  if (current && v !== was && (wide(v) || was === 'lots')) map.setView([current.lat, current.lon], v === 'lots' ? 16 : 15, {animate: false});
   const leg = [], key = (c, t) => { const s = el('span'), i = el('i'); i.style.background = c; s.append(i, t); leg.push(s); };
   if (v === 'draft' || v === 'now') {
     overlay = v === 'draft' ? new DraftLayer({minZoom: 11, maxZoom: 19}) : nowLayer();
@@ -587,8 +588,8 @@ function drawMap(h) {
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, className: 'base', attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · Esri · HCFCD · FEMA · EPA · HPD'}).addTo(map);
     houseLayer = L.layerGroup().addTo(map); siteLayer = L.layerGroup().addTo(map);
   }
-  map.setView([h.lat, h.lon], 15); houseLayer.clearLayers(); siteLayer.clearLayers();
-  L.circle([h.lat, h.lon], {radius: 804.67, color: '#000', weight: 2, dashArray: '6 6', fill: false, interactive: false}).addTo(houseLayer);
+  map.setView([h.lat, h.lon], view === 'lots' ? 16 : 15); houseLayer.clearLayers(); siteLayer.clearLayers();
+  ring = L.circle([h.lat, h.lon], {radius: view === 'lots' ? NEAR : 804.67, color: '#000', weight: 2, dashArray: '6 6', fill: false, interactive: false}).addTo(houseLayer);
   L.circleMarker([h.lat, h.lon], {radius: 8, color: '#fff', weight: 3, fillColor: '#111', fillOpacity: 1}).bindTooltip(h.addr).addTo(houseLayer);
   showLayer(view);
 }
